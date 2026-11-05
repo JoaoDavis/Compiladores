@@ -1,0 +1,26 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "Executar leitor de arquivo",
+            "type": "cppvsdbg",
+            "request": "launch",
+            "program": "${workspaceFolder}\\build\\Debug\\leitor_arquivo_txt.exe",
+            "args": [
+                "${input:caminhoArquivo}"
+            ],
+            "stopAtEntry": false,
+            "cwd": "${workspaceFolder}",
+            "console": "integratedTerminal",
+            "preLaunchTask": "compilar"
+        }
+    ],
+    "inputs": [
+        {
+            "id": "caminhoArquivo",
+            "type": "promptString",
+            "description": "Digite o caminho do arquivo .txt",
+            "default": "exemplo.txt"
+        }
+    ]
+}
