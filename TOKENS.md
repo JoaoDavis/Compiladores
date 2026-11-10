@@ -1,4 +1,4 @@
-﻿# Analise lexica de Dart: tokens, regex e automatos
+# Analise lexica de Dart: tokens, regex e automatos
 
 Este catalogo define os tokens planejados para o compilador. O codigo atual apenas le arquivos `.txt`; a analise lexica ainda sera implementada. Padroes abaixo usam regex estilo PCRE aplicada na posicao atual. O lexer escolhe o maior lexema, guarda linha e coluna e classifica palavras apos ler o identificador inteiro.
 
@@ -28,43 +28,161 @@ Este catalogo define os tokens planejados para o compilador. O codigo atual apen
 
 As regex de strings acima cobrem apenas casos sem interpolacao. O automato finito das strings com tres aspas sem interpolacao acompanha o tipo de aspas e a sequencia de ate tres aspas para detectar fechamento; aceita quebras de linha.
 
-## Todas as palavras da linguagem
+## Fichas individuais de palavras
 
-A palavra inteira deve ser comparada apos o reconhecimento do identificador. Assim, `classificacao` nao vira `class` mais outro token. As categorias seguem a documentacao oficial de Dart.
+Cada linha abaixo define um token de palavra por seu lexema completo. O automato especificado e um caminho linear, com um estado por caractere: `q0 --c1--> q1 --c2--> ... --cn--> qn(F)`. Para cada linha, a coluna de caminho enumera **todas** as transicoes; `F` e o estado final. A comparacao ocorre apos a leitura de um identificador inteiro, para preservar `classificacao` como um unico identificador.
 
-- Reservadas: `assert`, `break`, `case`, `catch`, `class`, `const`, `continue`, `default`, `do`, `else`, `enum`, `extends`, `false`, `final`, `finally`, `for`, `if`, `in`, `is`, `new`, `null`, `rethrow`, `return`, `super`, `switch`, `this`, `throw`, `true`, `try`, `var`, `void`, `with`, `while`.
-- Dependentes do contexto: `await`, `yield`.
-- Identificadores internos: `abstract`, `as`, `covariant`, `deferred`, `dynamic`, `export`, `extension`, `external`, `factory`, `Function`, `get`, `implements`, `import`, `interface`, `late`, `library`, `mixin`, `operator`, `part`, `required`, `set`, `static`, `type`, `typedef`. Nao podem nomear tipos, extensoes ou prefixos de importacao, mas podem identificar outros elementos.
-- Contextuais sem restricao de identificador: `async`, `base`, `hide`, `of`, `on`, `sealed`, `show`, `sync`, `when`.
+| Categoria | Token | Regex exata | Caminho do automato |
+| --- | --- | --- | --- |
+| Reservada | `assert` | `assert` | `q0 -a-> q1; q1 -s-> q2; q2 -s-> q3; q3 -e-> q4; q4 -r-> q5; q5 -t-> q6 (F)` |
+| Reservada | `break` | `break` | `q0 -b-> q1; q1 -r-> q2; q2 -e-> q3; q3 -a-> q4; q4 -k-> q5 (F)` |
+| Reservada | `case` | `case` | `q0 -c-> q1; q1 -a-> q2; q2 -s-> q3; q3 -e-> q4 (F)` |
+| Reservada | `catch` | `catch` | `q0 -c-> q1; q1 -a-> q2; q2 -t-> q3; q3 -c-> q4; q4 -h-> q5 (F)` |
+| Reservada | `class` | `class` | `q0 -c-> q1; q1 -l-> q2; q2 -a-> q3; q3 -s-> q4; q4 -s-> q5 (F)` |
+| Reservada | `const` | `const` | `q0 -c-> q1; q1 -o-> q2; q2 -n-> q3; q3 -s-> q4; q4 -t-> q5 (F)` |
+| Reservada | `continue` | `continue` | `q0 -c-> q1; q1 -o-> q2; q2 -n-> q3; q3 -t-> q4; q4 -i-> q5; q5 -n-> q6; q6 -u-> q7; q7 -e-> q8 (F)` |
+| Reservada | `default` | `default` | `q0 -d-> q1; q1 -e-> q2; q2 -f-> q3; q3 -a-> q4; q4 -u-> q5; q5 -l-> q6; q6 -t-> q7 (F)` |
+| Reservada | `do` | `do` | `q0 -d-> q1; q1 -o-> q2 (F)` |
+| Reservada | `else` | `else` | `q0 -e-> q1; q1 -l-> q2; q2 -s-> q3; q3 -e-> q4 (F)` |
+| Reservada | `enum` | `enum` | `q0 -e-> q1; q1 -n-> q2; q2 -u-> q3; q3 -m-> q4 (F)` |
+| Reservada | `extends` | `extends` | `q0 -e-> q1; q1 -x-> q2; q2 -t-> q3; q3 -e-> q4; q4 -n-> q5; q5 -d-> q6; q6 -s-> q7 (F)` |
+| Reservada | `false` | `false` | `q0 -f-> q1; q1 -a-> q2; q2 -l-> q3; q3 -s-> q4; q4 -e-> q5 (F)` |
+| Reservada | `final` | `final` | `q0 -f-> q1; q1 -i-> q2; q2 -n-> q3; q3 -a-> q4; q4 -l-> q5 (F)` |
+| Reservada | `finally` | `finally` | `q0 -f-> q1; q1 -i-> q2; q2 -n-> q3; q3 -a-> q4; q4 -l-> q5; q5 -l-> q6; q6 -y-> q7 (F)` |
+| Reservada | `for` | `for` | `q0 -f-> q1; q1 -o-> q2; q2 -r-> q3 (F)` |
+| Reservada | `if` | `if` | `q0 -i-> q1; q1 -f-> q2 (F)` |
+| Reservada | `in` | `in` | `q0 -i-> q1; q1 -n-> q2 (F)` |
+| Reservada | `is` | `is` | `q0 -i-> q1; q1 -s-> q2 (F)` |
+| Reservada | `new` | `new` | `q0 -n-> q1; q1 -e-> q2; q2 -w-> q3 (F)` |
+| Reservada | `null` | `null` | `q0 -n-> q1; q1 -u-> q2; q2 -l-> q3; q3 -l-> q4 (F)` |
+| Reservada | `rethrow` | `rethrow` | `q0 -r-> q1; q1 -e-> q2; q2 -t-> q3; q3 -h-> q4; q4 -r-> q5; q5 -o-> q6; q6 -w-> q7 (F)` |
+| Reservada | `return` | `return` | `q0 -r-> q1; q1 -e-> q2; q2 -t-> q3; q3 -u-> q4; q4 -r-> q5; q5 -n-> q6 (F)` |
+| Reservada | `super` | `super` | `q0 -s-> q1; q1 -u-> q2; q2 -p-> q3; q3 -e-> q4; q4 -r-> q5 (F)` |
+| Reservada | `switch` | `switch` | `q0 -s-> q1; q1 -w-> q2; q2 -i-> q3; q3 -t-> q4; q4 -c-> q5; q5 -h-> q6 (F)` |
+| Reservada | `this` | `this` | `q0 -t-> q1; q1 -h-> q2; q2 -i-> q3; q3 -s-> q4 (F)` |
+| Reservada | `throw` | `throw` | `q0 -t-> q1; q1 -h-> q2; q2 -r-> q3; q3 -o-> q4; q4 -w-> q5 (F)` |
+| Reservada | `true` | `true` | `q0 -t-> q1; q1 -r-> q2; q2 -u-> q3; q3 -e-> q4 (F)` |
+| Reservada | `try` | `try` | `q0 -t-> q1; q1 -r-> q2; q2 -y-> q3 (F)` |
+| Reservada | `var` | `var` | `q0 -v-> q1; q1 -a-> q2; q2 -r-> q3 (F)` |
+| Reservada | `void` | `void` | `q0 -v-> q1; q1 -o-> q2; q2 -i-> q3; q3 -d-> q4 (F)` |
+| Reservada | `with` | `with` | `q0 -w-> q1; q1 -i-> q2; q2 -t-> q3; q3 -h-> q4 (F)` |
+| Reservada | `while` | `while` | `q0 -w-> q1; q1 -h-> q2; q2 -i-> q3; q3 -l-> q4; q4 -e-> q5 (F)` |
+| Contextual | `await` | `await` | `q0 -a-> q1; q1 -w-> q2; q2 -a-> q3; q3 -i-> q4; q4 -t-> q5 (F)` |
+| Contextual | `yield` | `yield` | `q0 -y-> q1; q1 -i-> q2; q2 -e-> q3; q3 -l-> q4; q4 -d-> q5 (F)` |
+| Identificador interno | `abstract` | `abstract` | `q0 -a-> q1; q1 -b-> q2; q2 -s-> q3; q3 -t-> q4; q4 -r-> q5; q5 -a-> q6; q6 -c-> q7; q7 -t-> q8 (F)` |
+| Identificador interno | `as` | `as` | `q0 -a-> q1; q1 -s-> q2 (F)` |
+| Identificador interno | `covariant` | `covariant` | `q0 -c-> q1; q1 -o-> q2; q2 -v-> q3; q3 -a-> q4; q4 -r-> q5; q5 -i-> q6; q6 -a-> q7; q7 -n-> q8; q8 -t-> q9 (F)` |
+| Identificador interno | `deferred` | `deferred` | `q0 -d-> q1; q1 -e-> q2; q2 -f-> q3; q3 -e-> q4; q4 -r-> q5; q5 -r-> q6; q6 -e-> q7; q7 -d-> q8 (F)` |
+| Identificador interno | `dynamic` | `dynamic` | `q0 -d-> q1; q1 -y-> q2; q2 -n-> q3; q3 -a-> q4; q4 -m-> q5; q5 -i-> q6; q6 -c-> q7 (F)` |
+| Identificador interno | `export` | `export` | `q0 -e-> q1; q1 -x-> q2; q2 -p-> q3; q3 -o-> q4; q4 -r-> q5; q5 -t-> q6 (F)` |
+| Identificador interno | `extension` | `extension` | `q0 -e-> q1; q1 -x-> q2; q2 -t-> q3; q3 -e-> q4; q4 -n-> q5; q5 -s-> q6; q6 -i-> q7; q7 -o-> q8; q8 -n-> q9 (F)` |
+| Identificador interno | `external` | `external` | `q0 -e-> q1; q1 -x-> q2; q2 -t-> q3; q3 -e-> q4; q4 -r-> q5; q5 -n-> q6; q6 -a-> q7; q7 -l-> q8 (F)` |
+| Identificador interno | `factory` | `factory` | `q0 -f-> q1; q1 -a-> q2; q2 -c-> q3; q3 -t-> q4; q4 -o-> q5; q5 -r-> q6; q6 -y-> q7 (F)` |
+| Identificador interno | `Function` | `Function` | `q0 -F-> q1; q1 -u-> q2; q2 -n-> q3; q3 -c-> q4; q4 -t-> q5; q5 -i-> q6; q6 -o-> q7; q7 -n-> q8 (F)` |
+| Identificador interno | `get` | `get` | `q0 -g-> q1; q1 -e-> q2; q2 -t-> q3 (F)` |
+| Identificador interno | `implements` | `implements` | `q0 -i-> q1; q1 -m-> q2; q2 -p-> q3; q3 -l-> q4; q4 -e-> q5; q5 -m-> q6; q6 -e-> q7; q7 -n-> q8; q8 -t-> q9; q9 -s-> q10 (F)` |
+| Identificador interno | `import` | `import` | `q0 -i-> q1; q1 -m-> q2; q2 -p-> q3; q3 -o-> q4; q4 -r-> q5; q5 -t-> q6 (F)` |
+| Identificador interno | `interface` | `interface` | `q0 -i-> q1; q1 -n-> q2; q2 -t-> q3; q3 -e-> q4; q4 -r-> q5; q5 -f-> q6; q6 -a-> q7; q7 -c-> q8; q8 -e-> q9 (F)` |
+| Identificador interno | `late` | `late` | `q0 -l-> q1; q1 -a-> q2; q2 -t-> q3; q3 -e-> q4 (F)` |
+| Identificador interno | `library` | `library` | `q0 -l-> q1; q1 -i-> q2; q2 -b-> q3; q3 -r-> q4; q4 -a-> q5; q5 -r-> q6; q6 -y-> q7 (F)` |
+| Identificador interno | `mixin` | `mixin` | `q0 -m-> q1; q1 -i-> q2; q2 -x-> q3; q3 -i-> q4; q4 -n-> q5 (F)` |
+| Identificador interno | `operator` | `operator` | `q0 -o-> q1; q1 -p-> q2; q2 -e-> q3; q3 -r-> q4; q4 -a-> q5; q5 -t-> q6; q6 -o-> q7; q7 -r-> q8 (F)` |
+| Identificador interno | `part` | `part` | `q0 -p-> q1; q1 -a-> q2; q2 -r-> q3; q3 -t-> q4 (F)` |
+| Identificador interno | `required` | `required` | `q0 -r-> q1; q1 -e-> q2; q2 -q-> q3; q3 -u-> q4; q4 -i-> q5; q5 -r-> q6; q6 -e-> q7; q7 -d-> q8 (F)` |
+| Identificador interno | `set` | `set` | `q0 -s-> q1; q1 -e-> q2; q2 -t-> q3 (F)` |
+| Identificador interno | `static` | `static` | `q0 -s-> q1; q1 -t-> q2; q2 -a-> q3; q3 -t-> q4; q4 -i-> q5; q5 -c-> q6 (F)` |
+| Identificador interno | `type` | `type` | `q0 -t-> q1; q1 -y-> q2; q2 -p-> q3; q3 -e-> q4 (F)` |
+| Identificador interno | `typedef` | `typedef` | `q0 -t-> q1; q1 -y-> q2; q2 -p-> q3; q3 -e-> q4; q4 -d-> q5; q5 -e-> q6; q6 -f-> q7 (F)` |
+| Contextual livre | `async` | `async` | `q0 -a-> q1; q1 -s-> q2; q2 -y-> q3; q3 -n-> q4; q4 -c-> q5 (F)` |
+| Contextual livre | `base` | `base` | `q0 -b-> q1; q1 -a-> q2; q2 -s-> q3; q3 -e-> q4 (F)` |
+| Contextual livre | `hide` | `hide` | `q0 -h-> q1; q1 -i-> q2; q2 -d-> q3; q3 -e-> q4 (F)` |
+| Contextual livre | `of` | `of` | `q0 -o-> q1; q1 -f-> q2 (F)` |
+| Contextual livre | `on` | `on` | `q0 -o-> q1; q1 -n-> q2 (F)` |
+| Contextual livre | `sealed` | `sealed` | `q0 -s-> q1; q1 -e-> q2; q2 -a-> q3; q3 -l-> q4; q4 -e-> q5; q5 -d-> q6 (F)` |
+| Contextual livre | `show` | `show` | `q0 -s-> q1; q1 -h-> q2; q2 -o-> q3; q3 -w-> q4 (F)` |
+| Contextual livre | `sync` | `sync` | `q0 -s-> q1; q1 -y-> q2; q2 -n-> q3; q3 -c-> q4 (F)` |
+| Contextual livre | `when` | `when` | `q0 -w-> q1; q1 -h-> q2; q2 -e-> q3; q3 -n-> q4 (F)` |
 
-`true`, `false` e `null` tambem sao literais. `as` e `is` sao palavras; `is!` pode ser lido como `is` seguido de `!`.
+`true`, `false` e `null` sao literais alem de palavras. `await` e `yield` dependem de contexto; as palavras de identificador interno nao podem nomear tipos, extensoes ou prefixos de importacao. As palavras contextuais livres podem ser identificadores. O parser resolve esses usos.
 
-## Regex e automato de cada simbolo
+## Fichas individuais de simbolos
 
-Para cada lexema da tabela, a regex e o texto literal com `\ . ? + * | ^ ( ) [ ] { }` escapados. Exemplos: `+` -> `\+`; `??=` -> `\?\?=`; `...` -> `\.\.\.`; `|=` -> `\|=`. O automato individual de todo simbolo `c1...cn` e `q0 --c1--> q1 --c2--> ... --cn--> qn(F)`. Essa construcao define regex e automato para **cada simbolo** listado. Unir os caminhos num trie permite compartilhar prefixos; guarde o ultimo estado final para selecionar o lexema mais longo.
+A regex esta escrita em notacao PCRE. O caminho mostra cada transicao, inclusive estados finais de lexemas que sao prefixos de outro. Se duas classes listam o mesmo simbolo (`:`), ha **um unico lexema**: o parser decide seu papel.
 
-| Classe | Lexemas |
-| --- | --- |
-| Aritmeticos | `+` `-` `*` `/` `~/` `%` `++` `--` |
-| Comparacao | `==` `!=` `<` `>` `<=` `>=` |
-| Logicos | `!` `&&` `\|\|` |
-| Bits | `~` `&` `\|` `^` `<<` `>>` `>>>` |
-| Atribuicao | `=` `+=` `-=` `*=` `/=` `~/=` `%=` `&=` `\|=` `^=` `<<=` `>>=` `>>>=` `??=` |
-| Nulidade e acesso | `?` `:` `??` `?.` `.` `..` `?..` |
-| Expansao | `...` `...?` |
-| Outros | `=>` `@` `#` |
-| Delimitadores | `(` `)` `[` `]` `{` `}` `,` `;` `:` |
+| Classe | Token | Regex exata | Caminho do automato |
+| --- | --- | --- | --- |
+| Aritmetico | `+` | `\+` | `q0 -+-> q1 (F)` |
+| Aritmetico | `-` | `-` | `q0 ---> q1 (F)` |
+| Aritmetico | `*` | `\*` | `q0 -*-> q1 (F)` |
+| Aritmetico | `/` | `/` | `q0 -/-> q1 (F)` |
+| Aritmetico | `~/` | `\~/` | `q0 -~-> q1; q1 -/-> q2 (F)` |
+| Aritmetico | `%` | `%` | `q0 -%-> q1 (F)` |
+| Aritmetico | `++` | `\+\+` | `q0 -+-> q1; q1 -+-> q2 (F)` |
+| Aritmetico | `--` | `--` | `q0 ---> q1; q1 ---> q2 (F)` |
+| Comparacao | `==` | `==` | `q0 -=-> q1; q1 -=-> q2 (F)` |
+| Comparacao | `!=` | `!=` | `q0 -!-> q1; q1 -=-> q2 (F)` |
+| Comparacao | `<` | `<` | `q0 -<-> q1 (F)` |
+| Comparacao | `>` | `>` | `q0 ->-> q1 (F)` |
+| Comparacao | `<=` | `<=` | `q0 -<-> q1; q1 -=-> q2 (F)` |
+| Comparacao | `>=` | `>=` | `q0 ->-> q1; q1 -=-> q2 (F)` |
+| Logico | `!` | `!` | `q0 -!-> q1 (F)` |
+| Logico | `&&` | `\&\&` | `q0 -&-> q1; q1 -&-> q2 (F)` |
+| Logico | `\|\|` | `\\|\\|` | `q0 -\|-> q1; q1 -\|-> q2 (F)` |
+| Bits | `~` | `\~` | `q0 -~-> q1 (F)` |
+| Bits | `&` | `\&` | `q0 -&-> q1 (F)` |
+| Bits | `\|` | `\\|` | `q0 -\|-> q1 (F)` |
+| Bits | `^` | `\^` | `q0 -^-> q1 (F)` |
+| Bits | `<<` | `<<` | `q0 -<-> q1; q1 -<-> q2 (F)` |
+| Bits | `>>` | `>>` | `q0 ->-> q1; q1 ->-> q2 (F)` |
+| Bits | `>>>` | `>>>` | `q0 ->-> q1; q1 ->-> q2; q2 ->-> q3 (F)` |
+| Atribuicao | `=` | `=` | `q0 -=-> q1 (F)` |
+| Atribuicao | `+=` | `\+=` | `q0 -+-> q1; q1 -=-> q2 (F)` |
+| Atribuicao | `-=` | `-=` | `q0 ---> q1; q1 -=-> q2 (F)` |
+| Atribuicao | `*=` | `\*=` | `q0 -*-> q1; q1 -=-> q2 (F)` |
+| Atribuicao | `/=` | `/=` | `q0 -/-> q1; q1 -=-> q2 (F)` |
+| Atribuicao | `~/=` | `\~/=` | `q0 -~-> q1; q1 -/-> q2; q2 -=-> q3 (F)` |
+| Atribuicao | `%=` | `%=` | `q0 -%-> q1; q1 -=-> q2 (F)` |
+| Atribuicao | `&=` | `\&=` | `q0 -&-> q1; q1 -=-> q2 (F)` |
+| Atribuicao | `\|=` | `\\|=` | `q0 -\|-> q1; q1 -=-> q2 (F)` |
+| Atribuicao | `^=` | `\^=` | `q0 -^-> q1; q1 -=-> q2 (F)` |
+| Atribuicao | `<<=` | `<<=` | `q0 -<-> q1; q1 -<-> q2; q2 -=-> q3 (F)` |
+| Atribuicao | `>>=` | `>>=` | `q0 ->-> q1; q1 ->-> q2; q2 -=-> q3 (F)` |
+| Atribuicao | `>>>=` | `>>>=` | `q0 ->-> q1; q1 ->-> q2; q2 ->-> q3; q3 -=-> q4 (F)` |
+| Atribuicao | `??=` | `\?\?=` | `q0 -?-> q1; q1 -?-> q2; q2 -=-> q3 (F)` |
+| Acesso e nulidade | `?` | `\?` | `q0 -?-> q1 (F)` |
+| Acesso e nulidade | `:` | `:` | `q0 -:-> q1 (F)` |
+| Acesso e nulidade | `??` | `\?\?` | `q0 -?-> q1; q1 -?-> q2 (F)` |
+| Acesso e nulidade | `?.` | `\?\.` | `q0 -?-> q1; q1 -.-> q2 (F)` |
+| Acesso e nulidade | `.` | `\.` | `q0 -.-> q1 (F)` |
+| Acesso e nulidade | `..` | `\.\.` | `q0 -.-> q1; q1 -.-> q2 (F)` |
+| Acesso e nulidade | `?..` | `\?\.\.` | `q0 -?-> q1; q1 -.-> q2; q2 -.-> q3 (F)` |
+| Expansao | `...` | `\.\.\.` | `q0 -.-> q1; q1 -.-> q2; q2 -.-> q3 (F)` |
+| Expansao | `...?` | `\.\.\.\?` | `q0 -.-> q1; q1 -.-> q2; q2 -.-> q3; q3 -?-> q4 (F)` |
+| Outro | `=>` | `=>` | `q0 -=-> q1; q1 ->-> q2 (F)` |
+| Outro | `@` | `@` | `q0 -@-> q1 (F)` |
+| Outro | `#` | `#` | `q0 -#-> q1 (F)` |
+| Delimitador | `(` | `\(` | `q0 -(-> q1 (F)` |
+| Delimitador | `)` | `\)` | `q0 -)-> q1 (F)` |
+| Delimitador | `[` | `\[` | `q0 -[-> q1 (F)` |
+| Delimitador | `]` | `\]` | `q0 -]-> q1 (F)` |
+| Delimitador | `{` | `\{` | `q0 -{-> q1 (F)` |
+| Delimitador | `}` | `\}` | `q0 -}-> q1 (F)` |
+| Delimitador | `,` | `,` | `q0 -,-> q1 (F)` |
+| Delimitador | `;` | `;` | `q0 -;-> q1 (F)` |
 
-`?[]`, `[]` e `()` podem ser sequencias de simbolos. A interpretacao de `>` em tipos genericos exige coordenacao com o parser.
+O lexer escolhe a maior correspondencia: `>>>=` antes de `>>>`, `>>` ou `>`; `...?` antes de `...` e `..`. `as` e `is` estao nas palavras; `is!` e a sequencia `is` + `!`. `?[]`, `[]` e `()` sao sequencias de simbolos.
 
-## Casos sem regex convencional completa
+## Classes que precisam de estados ou memoria adicionais
 
-- **Comentario de bloco `/* ... */`, incluindo `/** ... */`:** pode ser aninhado sem limite fixo. Regex classica e automato finito nao contam profundidade arbitraria. Use contador: `/*` aumenta; `*/` diminui; termina em zero. Um automato de pilha modela esse caso.
-- **Interpolacao de string `$nome` ou `${expressao}`:** trechos de texto possuem automatos finitos, mas expressoes com chaves aninhadas requerem pilha ou parser. Alterne estados texto/expressao e conte delimitadores.
-- **String de tres aspas com interpolacao:** o delimitador e regular; a expressao interpolada tem a limitacao acima. Sem interpolacao, use automato que acompanha ate tres aspas finais.
-- **Palavras contextuais:** o lexema tem regex de identificador, mas a funcao sintatica depende da posicao; classificacao final pelo parser.
+| Classe | Inicio / regex parcial | Estados ou memoria | Por que regex classica completa nao basta |
+| --- | --- | --- | --- |
+| Comentario de bloco | ` /\* ` (sem espacos) | Apos `/*`, contador=1; outro `/*` incrementa; `*/` decrementa; zero aceita. | Aninhamento arbitrario requer contar profundidade. |
+| String interpolada | `$[A-Za-z_$][A-Za-z0-9_$]*` para variavel simples; `${` abre expressao | Estado texto, estado expressao e pilha de chaves; `}` fecha a interpolacao correspondente. | Expressoes podem conter chaves aninhadas. |
+| String multilinha | `'''` ou `"""` abre e fecha | Estado de corpo e estados para uma ou duas aspas finais; tres aceitam. | Sem interpolacao e regular; com interpolacao, exige a pilha acima. |
+| Palavra contextual | Regex do identificador | Lexer entrega texto completo; parser usa posicao sintatica. | O papel nao e propriedade do lexema isolado. |
+| EOF e erro | Sem regex consumidora | EOF: entrada esgotada; erro: transicao ausente ou fechamento faltante. | Nao sao lexemas validos. |
 
-Uma string ou comentario sem fechamento gera `ERRO_LEXICO`. Uma regex com recurso especifico de recursao de certa biblioteca nao e uma expressao regular classica.
+Strings comuns com escapes exigem validar quais sequencias apos `\` sao permitidas. Comentarios `///` e `/**...*/` podem ser preservados como documentacao. Todo erro deve informar linha e coluna.
 
 ## Fontes
 
