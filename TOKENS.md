@@ -30,78 +30,78 @@ As regex de strings acima cobrem apenas casos sem interpolacao. O automato finit
 
 ## Fichas individuais de palavras
 
-Cada linha abaixo define um token de palavra por seu lexema completo. O automato especificado e um caminho linear, com um estado por caractere: `q0 --c1--> q1 --c2--> ... --cn--> qn(F)`. Para cada linha, a coluna de caminho enumera **todas** as transicoes; `F` e o estado final. A comparacao ocorre apos a leitura de um identificador inteiro, para preservar `classificacao` como um unico identificador.
+Cada linha abaixo define um token de palavra por seu lexema completo. O automato especificado e um caminho linear, com um estado por caractere: `q0 --c1--> q1 --c2--> ... --cn--> qn(F)`. Para cada linha, a coluna de caminho enumera **todas** as transicoes; `F` e o estado final. A regex inclui uma verificacao de que o proximo caractere nao continua um identificador. Na implementacao, a opcao mais simples e ler o identificador inteiro e entao comparar seu texto com a palavra; isso preserva `classificacao` como um unico identificador. O lookahead `(?!...)` nao consome o caractere seguinte.
 
 | Categoria | Token | Regex exata | Caminho do automato |
 | --- | --- | --- | --- |
-| Reservada | `assert` | `assert` | `q0 -a-> q1; q1 -s-> q2; q2 -s-> q3; q3 -e-> q4; q4 -r-> q5; q5 -t-> q6 (F)` |
-| Reservada | `break` | `break` | `q0 -b-> q1; q1 -r-> q2; q2 -e-> q3; q3 -a-> q4; q4 -k-> q5 (F)` |
-| Reservada | `case` | `case` | `q0 -c-> q1; q1 -a-> q2; q2 -s-> q3; q3 -e-> q4 (F)` |
-| Reservada | `catch` | `catch` | `q0 -c-> q1; q1 -a-> q2; q2 -t-> q3; q3 -c-> q4; q4 -h-> q5 (F)` |
-| Reservada | `class` | `class` | `q0 -c-> q1; q1 -l-> q2; q2 -a-> q3; q3 -s-> q4; q4 -s-> q5 (F)` |
-| Reservada | `const` | `const` | `q0 -c-> q1; q1 -o-> q2; q2 -n-> q3; q3 -s-> q4; q4 -t-> q5 (F)` |
-| Reservada | `continue` | `continue` | `q0 -c-> q1; q1 -o-> q2; q2 -n-> q3; q3 -t-> q4; q4 -i-> q5; q5 -n-> q6; q6 -u-> q7; q7 -e-> q8 (F)` |
-| Reservada | `default` | `default` | `q0 -d-> q1; q1 -e-> q2; q2 -f-> q3; q3 -a-> q4; q4 -u-> q5; q5 -l-> q6; q6 -t-> q7 (F)` |
-| Reservada | `do` | `do` | `q0 -d-> q1; q1 -o-> q2 (F)` |
-| Reservada | `else` | `else` | `q0 -e-> q1; q1 -l-> q2; q2 -s-> q3; q3 -e-> q4 (F)` |
-| Reservada | `enum` | `enum` | `q0 -e-> q1; q1 -n-> q2; q2 -u-> q3; q3 -m-> q4 (F)` |
-| Reservada | `extends` | `extends` | `q0 -e-> q1; q1 -x-> q2; q2 -t-> q3; q3 -e-> q4; q4 -n-> q5; q5 -d-> q6; q6 -s-> q7 (F)` |
-| Reservada | `false` | `false` | `q0 -f-> q1; q1 -a-> q2; q2 -l-> q3; q3 -s-> q4; q4 -e-> q5 (F)` |
-| Reservada | `final` | `final` | `q0 -f-> q1; q1 -i-> q2; q2 -n-> q3; q3 -a-> q4; q4 -l-> q5 (F)` |
-| Reservada | `finally` | `finally` | `q0 -f-> q1; q1 -i-> q2; q2 -n-> q3; q3 -a-> q4; q4 -l-> q5; q5 -l-> q6; q6 -y-> q7 (F)` |
-| Reservada | `for` | `for` | `q0 -f-> q1; q1 -o-> q2; q2 -r-> q3 (F)` |
-| Reservada | `if` | `if` | `q0 -i-> q1; q1 -f-> q2 (F)` |
-| Reservada | `in` | `in` | `q0 -i-> q1; q1 -n-> q2 (F)` |
-| Reservada | `is` | `is` | `q0 -i-> q1; q1 -s-> q2 (F)` |
-| Reservada | `new` | `new` | `q0 -n-> q1; q1 -e-> q2; q2 -w-> q3 (F)` |
-| Reservada | `null` | `null` | `q0 -n-> q1; q1 -u-> q2; q2 -l-> q3; q3 -l-> q4 (F)` |
-| Reservada | `rethrow` | `rethrow` | `q0 -r-> q1; q1 -e-> q2; q2 -t-> q3; q3 -h-> q4; q4 -r-> q5; q5 -o-> q6; q6 -w-> q7 (F)` |
-| Reservada | `return` | `return` | `q0 -r-> q1; q1 -e-> q2; q2 -t-> q3; q3 -u-> q4; q4 -r-> q5; q5 -n-> q6 (F)` |
-| Reservada | `super` | `super` | `q0 -s-> q1; q1 -u-> q2; q2 -p-> q3; q3 -e-> q4; q4 -r-> q5 (F)` |
-| Reservada | `switch` | `switch` | `q0 -s-> q1; q1 -w-> q2; q2 -i-> q3; q3 -t-> q4; q4 -c-> q5; q5 -h-> q6 (F)` |
-| Reservada | `this` | `this` | `q0 -t-> q1; q1 -h-> q2; q2 -i-> q3; q3 -s-> q4 (F)` |
-| Reservada | `throw` | `throw` | `q0 -t-> q1; q1 -h-> q2; q2 -r-> q3; q3 -o-> q4; q4 -w-> q5 (F)` |
-| Reservada | `true` | `true` | `q0 -t-> q1; q1 -r-> q2; q2 -u-> q3; q3 -e-> q4 (F)` |
-| Reservada | `try` | `try` | `q0 -t-> q1; q1 -r-> q2; q2 -y-> q3 (F)` |
-| Reservada | `var` | `var` | `q0 -v-> q1; q1 -a-> q2; q2 -r-> q3 (F)` |
-| Reservada | `void` | `void` | `q0 -v-> q1; q1 -o-> q2; q2 -i-> q3; q3 -d-> q4 (F)` |
-| Reservada | `with` | `with` | `q0 -w-> q1; q1 -i-> q2; q2 -t-> q3; q3 -h-> q4 (F)` |
-| Reservada | `while` | `while` | `q0 -w-> q1; q1 -h-> q2; q2 -i-> q3; q3 -l-> q4; q4 -e-> q5 (F)` |
-| Contextual | `await` | `await` | `q0 -a-> q1; q1 -w-> q2; q2 -a-> q3; q3 -i-> q4; q4 -t-> q5 (F)` |
-| Contextual | `yield` | `yield` | `q0 -y-> q1; q1 -i-> q2; q2 -e-> q3; q3 -l-> q4; q4 -d-> q5 (F)` |
-| Identificador interno | `abstract` | `abstract` | `q0 -a-> q1; q1 -b-> q2; q2 -s-> q3; q3 -t-> q4; q4 -r-> q5; q5 -a-> q6; q6 -c-> q7; q7 -t-> q8 (F)` |
-| Identificador interno | `as` | `as` | `q0 -a-> q1; q1 -s-> q2 (F)` |
-| Identificador interno | `covariant` | `covariant` | `q0 -c-> q1; q1 -o-> q2; q2 -v-> q3; q3 -a-> q4; q4 -r-> q5; q5 -i-> q6; q6 -a-> q7; q7 -n-> q8; q8 -t-> q9 (F)` |
-| Identificador interno | `deferred` | `deferred` | `q0 -d-> q1; q1 -e-> q2; q2 -f-> q3; q3 -e-> q4; q4 -r-> q5; q5 -r-> q6; q6 -e-> q7; q7 -d-> q8 (F)` |
-| Identificador interno | `dynamic` | `dynamic` | `q0 -d-> q1; q1 -y-> q2; q2 -n-> q3; q3 -a-> q4; q4 -m-> q5; q5 -i-> q6; q6 -c-> q7 (F)` |
-| Identificador interno | `export` | `export` | `q0 -e-> q1; q1 -x-> q2; q2 -p-> q3; q3 -o-> q4; q4 -r-> q5; q5 -t-> q6 (F)` |
-| Identificador interno | `extension` | `extension` | `q0 -e-> q1; q1 -x-> q2; q2 -t-> q3; q3 -e-> q4; q4 -n-> q5; q5 -s-> q6; q6 -i-> q7; q7 -o-> q8; q8 -n-> q9 (F)` |
-| Identificador interno | `external` | `external` | `q0 -e-> q1; q1 -x-> q2; q2 -t-> q3; q3 -e-> q4; q4 -r-> q5; q5 -n-> q6; q6 -a-> q7; q7 -l-> q8 (F)` |
-| Identificador interno | `factory` | `factory` | `q0 -f-> q1; q1 -a-> q2; q2 -c-> q3; q3 -t-> q4; q4 -o-> q5; q5 -r-> q6; q6 -y-> q7 (F)` |
-| Identificador interno | `Function` | `Function` | `q0 -F-> q1; q1 -u-> q2; q2 -n-> q3; q3 -c-> q4; q4 -t-> q5; q5 -i-> q6; q6 -o-> q7; q7 -n-> q8 (F)` |
-| Identificador interno | `get` | `get` | `q0 -g-> q1; q1 -e-> q2; q2 -t-> q3 (F)` |
-| Identificador interno | `implements` | `implements` | `q0 -i-> q1; q1 -m-> q2; q2 -p-> q3; q3 -l-> q4; q4 -e-> q5; q5 -m-> q6; q6 -e-> q7; q7 -n-> q8; q8 -t-> q9; q9 -s-> q10 (F)` |
-| Identificador interno | `import` | `import` | `q0 -i-> q1; q1 -m-> q2; q2 -p-> q3; q3 -o-> q4; q4 -r-> q5; q5 -t-> q6 (F)` |
-| Identificador interno | `interface` | `interface` | `q0 -i-> q1; q1 -n-> q2; q2 -t-> q3; q3 -e-> q4; q4 -r-> q5; q5 -f-> q6; q6 -a-> q7; q7 -c-> q8; q8 -e-> q9 (F)` |
-| Identificador interno | `late` | `late` | `q0 -l-> q1; q1 -a-> q2; q2 -t-> q3; q3 -e-> q4 (F)` |
-| Identificador interno | `library` | `library` | `q0 -l-> q1; q1 -i-> q2; q2 -b-> q3; q3 -r-> q4; q4 -a-> q5; q5 -r-> q6; q6 -y-> q7 (F)` |
-| Identificador interno | `mixin` | `mixin` | `q0 -m-> q1; q1 -i-> q2; q2 -x-> q3; q3 -i-> q4; q4 -n-> q5 (F)` |
-| Identificador interno | `operator` | `operator` | `q0 -o-> q1; q1 -p-> q2; q2 -e-> q3; q3 -r-> q4; q4 -a-> q5; q5 -t-> q6; q6 -o-> q7; q7 -r-> q8 (F)` |
-| Identificador interno | `part` | `part` | `q0 -p-> q1; q1 -a-> q2; q2 -r-> q3; q3 -t-> q4 (F)` |
-| Identificador interno | `required` | `required` | `q0 -r-> q1; q1 -e-> q2; q2 -q-> q3; q3 -u-> q4; q4 -i-> q5; q5 -r-> q6; q6 -e-> q7; q7 -d-> q8 (F)` |
-| Identificador interno | `set` | `set` | `q0 -s-> q1; q1 -e-> q2; q2 -t-> q3 (F)` |
-| Identificador interno | `static` | `static` | `q0 -s-> q1; q1 -t-> q2; q2 -a-> q3; q3 -t-> q4; q4 -i-> q5; q5 -c-> q6 (F)` |
-| Identificador interno | `type` | `type` | `q0 -t-> q1; q1 -y-> q2; q2 -p-> q3; q3 -e-> q4 (F)` |
-| Identificador interno | `typedef` | `typedef` | `q0 -t-> q1; q1 -y-> q2; q2 -p-> q3; q3 -e-> q4; q4 -d-> q5; q5 -e-> q6; q6 -f-> q7 (F)` |
-| Contextual livre | `async` | `async` | `q0 -a-> q1; q1 -s-> q2; q2 -y-> q3; q3 -n-> q4; q4 -c-> q5 (F)` |
-| Contextual livre | `base` | `base` | `q0 -b-> q1; q1 -a-> q2; q2 -s-> q3; q3 -e-> q4 (F)` |
-| Contextual livre | `hide` | `hide` | `q0 -h-> q1; q1 -i-> q2; q2 -d-> q3; q3 -e-> q4 (F)` |
-| Contextual livre | `of` | `of` | `q0 -o-> q1; q1 -f-> q2 (F)` |
-| Contextual livre | `on` | `on` | `q0 -o-> q1; q1 -n-> q2 (F)` |
-| Contextual livre | `sealed` | `sealed` | `q0 -s-> q1; q1 -e-> q2; q2 -a-> q3; q3 -l-> q4; q4 -e-> q5; q5 -d-> q6 (F)` |
-| Contextual livre | `show` | `show` | `q0 -s-> q1; q1 -h-> q2; q2 -o-> q3; q3 -w-> q4 (F)` |
-| Contextual livre | `sync` | `sync` | `q0 -s-> q1; q1 -y-> q2; q2 -n-> q3; q3 -c-> q4 (F)` |
-| Contextual livre | `when` | `when` | `q0 -w-> q1; q1 -h-> q2; q2 -e-> q3; q3 -n-> q4 (F)` |
+| Reservada | `assert` | `assert` | `assert(?![A-Za-z0-9_$])`
+| Reservada | `break` | `break` | `break(?![A-Za-z0-9_$])`
+| Reservada | `case` | `case` | `case(?![A-Za-z0-9_$])`
+| Reservada | `catch` | `catch` | `catch(?![A-Za-z0-9_$])`
+| Reservada | `class` | `class` | `class(?![A-Za-z0-9_$])`
+| Reservada | `const` | `const` | `const(?![A-Za-z0-9_$])`
+| Reservada | `continue` | `continue` | `continue(?![A-Za-z0-9_$])`
+| Reservada | `default` | `default` | `default(?![A-Za-z0-9_$])`
+| Reservada | `do` | `do` | `do(?![A-Za-z0-9_$])`
+| Reservada | `else` | `else` | `else(?![A-Za-z0-9_$])`
+| Reservada | `enum` | `enum` | `enum(?![A-Za-z0-9_$])`
+| Reservada | `extends` | `extends` | `extends(?![A-Za-z0-9_$])`
+| Reservada | `false` | `false` | `false(?![A-Za-z0-9_$])`
+| Reservada | `final` | `final` | `final(?![A-Za-z0-9_$])`
+| Reservada | `finally` | `finally` | `finally(?![A-Za-z0-9_$])`
+| Reservada | `for` | `for` | `for(?![A-Za-z0-9_$])`
+| Reservada | `if` | `if` | `if(?![A-Za-z0-9_$])`
+| Reservada | `in` | `in` | `in(?![A-Za-z0-9_$])`
+| Reservada | `is` | `is` | `is(?![A-Za-z0-9_$])`
+| Reservada | `new` | `new` | `new(?![A-Za-z0-9_$])`
+| Reservada | `null` | `null` | `null(?![A-Za-z0-9_$])`
+| Reservada | `rethrow` | `rethrow` | `rethrow(?![A-Za-z0-9_$])`
+| Reservada | `return` | `return` | `return(?![A-Za-z0-9_$])`
+| Reservada | `super` | `super` | `super(?![A-Za-z0-9_$])`
+| Reservada | `switch` | `switch` | `switch(?![A-Za-z0-9_$])`
+| Reservada | `this` | `this` | `this(?![A-Za-z0-9_$])`
+| Reservada | `throw` | `throw` | `throw(?![A-Za-z0-9_$])`
+| Reservada | `true` | `true` | `true(?![A-Za-z0-9_$])`
+| Reservada | `try` | `try` | `try(?![A-Za-z0-9_$])`
+| Reservada | `var` | `var` | `var(?![A-Za-z0-9_$])`
+| Reservada | `void` | `void` | `void(?![A-Za-z0-9_$])`
+| Reservada | `with` | `with` | `with(?![A-Za-z0-9_$])`
+| Reservada | `while` | `while` | `while(?![A-Za-z0-9_$])`
+| Contextual | `await` | `await` | `await(?![A-Za-z0-9_$])`
+| Contextual | `yield` | `yield` | `yield(?![A-Za-z0-9_$])`
+| Identificador interno | `abstract` | `abstract` | `abstract(?![A-Za-z0-9_$])`
+| Identificador interno | `as` | `as` | `as(?![A-Za-z0-9_$])`
+| Identificador interno | `covariant` | `covariant` | `covariant(?![A-Za-z0-9_$])`
+| Identificador interno | `deferred` | `deferred` | `deferred(?![A-Za-z0-9_$])`
+| Identificador interno | `dynamic` | `dynamic` | `dynamic(?![A-Za-z0-9_$])`
+| Identificador interno | `export` | `export` | `export(?![A-Za-z0-9_$])`
+| Identificador interno | `extension` | `extension` | `extension(?![A-Za-z0-9_$])`
+| Identificador interno | `external` | `external` | `external(?![A-Za-z0-9_$])`
+| Identificador interno | `factory` | `factory` | `factory(?![A-Za-z0-9_$])`
+| Identificador interno | `Function` | `Function` | `Function(?![A-Za-z0-9_$])`
+| Identificador interno | `get` | `get` | `get(?![A-Za-z0-9_$])`
+| Identificador interno | `implements` | `implements` | `implements(?![A-Za-z0-9_$])`
+| Identificador interno | `import` | `import` | `import(?![A-Za-z0-9_$])`
+| Identificador interno | `interface` | `interface` | `interface(?![A-Za-z0-9_$])`
+| Identificador interno | `late` | `late` | `late(?![A-Za-z0-9_$])`
+| Identificador interno | `library` | `library` | `library(?![A-Za-z0-9_$])`
+| Identificador interno | `mixin` | `mixin` | `mixin(?![A-Za-z0-9_$])`
+| Identificador interno | `operator` | `operator` | `operator(?![A-Za-z0-9_$])`
+| Identificador interno | `part` | `part` | `part(?![A-Za-z0-9_$])`
+| Identificador interno | `required` | `required` | `required(?![A-Za-z0-9_$])`
+| Identificador interno | `set` | `set` | `set(?![A-Za-z0-9_$])`
+| Identificador interno | `static` | `static` | `static(?![A-Za-z0-9_$])`
+| Identificador interno | `type` | `type` | `type(?![A-Za-z0-9_$])`
+| Identificador interno | `typedef` | `typedef` | `typedef(?![A-Za-z0-9_$])`
+| Contextual livre | `async` | `async` | `async(?![A-Za-z0-9_$])`
+| Contextual livre | `base` | `base` | `base(?![A-Za-z0-9_$])`
+| Contextual livre | `hide` | `hide` | `hide(?![A-Za-z0-9_$])`
+| Contextual livre | `of` | `of` | `of(?![A-Za-z0-9_$])`
+| Contextual livre | `on` | `on` | `on(?![A-Za-z0-9_$])`
+| Contextual livre | `sealed` | `sealed` | `sealed(?![A-Za-z0-9_$])`
+| Contextual livre | `show` | `show` | `show(?![A-Za-z0-9_$])`
+| Contextual livre | `sync` | `sync` | `sync(?![A-Za-z0-9_$])`
+| Contextual livre | `when` | `when` | `when(?![A-Za-z0-9_$])`
 
 `true`, `false` e `null` sao literais alem de palavras. `await` e `yield` dependem de contexto; as palavras de identificador interno nao podem nomear tipos, extensoes ou prefixos de importacao. As palavras contextuais livres podem ser identificadores. O parser resolve esses usos.
 
