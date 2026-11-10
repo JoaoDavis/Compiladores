@@ -269,10 +269,40 @@ def validate():
 
 def docx(markdown):
     ns='http://schemas.openxmlformats.org/wordprocessingml/2006/main'
-    def p(value,style='Normal'):
+    page_width = 11906
+    margin = 1000
+    content_width = page_width - 2 * margin
+
+    def p(value,style='Normal', bold=False):
         value=value.replace('`','').replace('**','')
-        return f'<w:p><w:pPr><w:pStyle w:val="{style}"/></w:pPr><w:r><w:t xml:space="preserve">{escape(value)}</w:t></w:r></w:p>'
-    body=[]; current=[]; code=False; counts=[]
+        runs = '<w:r><w:rPr>'+('<w:b/>' if bold else '')+'</w:rPr>'
+        runs += '<w:br/>'.join('<w:t xml:space="preserve">'+escape(line)+'</w:t>' for line in value.split('\n'))
+        runs += '</w:r>'
+        return f'<w:p><w:pPr><w:pStyle w:val="{style}"/></w:pPr>{runs}</w:p>'
+
+    body=[]; current=[]; code=False; counts=[]; cards=[]
+
+    def make_table(rows, widths, header=True, mono_columns=()):
+        assert sum(widths)==content_width
+        borders=''.join(f'<w:{edge} w:val="single" w:sz="4" w:color="CBD5E1"/>' for edge in ['top','bottom','left','right','insideH','insideV'])
+        xml = '<w:tbl><w:tblPr>'
+        xml += f'<w:tblW w:w="{content_width}" w:type="dxa"/><w:tblLayout w:type="fixed"/>'
+        xml += '<w:tblCellMar><w:top w:w="90" w:type="dxa"/><w:left w:w="110" w:type="dxa"/><w:bottom w:w="90" w:type="dxa"/><w:right w:w="110" w:type="dxa"/></w:tblCellMar>'
+        xml += '<w:tblBorders>'+borders+'</w:tblBorders></w:tblPr>'
+        xml += '<w:tblGrid>'+''.join(f'<w:gridCol w:w="{w}"/>' for w in widths)+'</w:tblGrid>'
+        for index,row in enumerate(rows):
+            assert len(row)==len(widths)
+            is_header = header and index==0
+            xml += '<w:tr><w:trPr><w:cantSplit/>'+('<w:tblHeader/>' if is_header else '')+'</w:trPr>'
+            for col,(value,width) in enumerate(zip(row,widths)):
+                shade = 'E2E8F0' if is_header else ('F8FAFC' if index % 2==0 else 'FFFFFF')
+                xml += f'<w:tc><w:tcPr><w:tcW w:w="{width}" w:type="dxa"/><w:shd w:fill="{shade}"/><w:vAlign w:val="top"/></w:tcPr>'
+                style = 'TableCode' if col in mono_columns and not is_header else 'TableText'
+                xml += p(value,style,is_header)+'</w:tc>'
+            xml += '</w:tr>'
+        body.append(xml+'</w:tbl>')
+        body.append(p('','TableGap'))
+
     def flush():
         if not current: return
         rows=[]
@@ -281,8 +311,21 @@ def docx(markdown):
             rows.append([v.strip().replace(r'\|','|') for v in cells])
         assert all(len(row)==len(rows[0]) for row in rows)
         counts.append(len(rows))
-        borders=''.join(f'<w:{edge} w:val="single" w:sz="4"/>' for edge in ['top','bottom','left','right','insideH','insideV'])
-        body.append('<w:tbl><w:tblPr><w:tblBorders>'+borders+'</w:tblBorders></w:tblPr>'+''.join('<w:tr>'+''.join('<w:tc>'+p(cell)+'</w:tc>' for cell in row)+'</w:tr>' for row in rows)+'</w:tbl>')
+        if rows[0] in [['Categoria','Lexema','Regex exata','Autômato'],['Classe','Lexema','Regex exata','Autômato']]:
+            # O caminho completo ocupa a largura da ficha, em vez de 1/4 da página.
+            for category,lexeme,pattern,path in rows[1:]:
+                cards.append((lexeme,pattern,path))
+                body.append(p(lexeme.replace('`','')+' — '+category,'CardTitle'))
+                transitions = path.replace('`','').split('; ')
+                wrapped_path = '\n'.join('; '.join(transitions[i:i+2]) for i in range(0,len(transitions),2))
+                make_table([['Campo','Especificação'],['Regex',pattern],['Autômato',wrapped_path]], [1800,content_width-1800],mono_columns=(1,))
+        else:
+            if len(rows[0])==2:
+                widths=[2800,content_width-2800]
+            else:
+                widths=[2200,3300,content_width-5500]
+            assert len(widths)==len(rows[0])
+            make_table(rows,widths)
         current.clear()
     for line in markdown.splitlines():
         if line.startswith('```'):
@@ -298,16 +341,34 @@ def docx(markdown):
         else:body.append(p(line,'Code' if code else 'Normal'))
     flush()
     assert counts==[len(rows)+1 for _,rows in tables]
-    xml=f'<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="{ns}"><w:body>'+''.join(body)+'<w:sectPr><w:pgSz w:w="16838" w:h="11906"/><w:pgMar w:top="720" w:bottom="720" w:left="720" w:right="720"/></w:sectPr></w:body></w:document>'
-    ET.fromstring(xml)
-    styles=f'<w:styles xmlns:w="{ns}">'
-    for name,size,bold in [('Normal',20,False),('Code',18,False),('Title',32,True),('Heading1',28,True),('Heading2',24,True),('Heading3',22,True)]:
-        styles+=f'<w:style w:type="paragraph" w:styleId="{name}"><w:name w:val="{name}"/><w:rPr><w:sz w:val="{size}"/>'+('<w:b/>' if bold else '')+('<w:rFonts w:ascii="Consolas" w:hAnsi="Consolas"/>' if name=='Code' else '')+'</w:rPr></w:style>'
+    xml=f'<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="{ns}" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><w:body>'+''.join(body)+f'<w:sectPr><w:footerReference w:type="default" r:id="footer"/><w:pgSz w:w="{page_width}" w:h="16838"/><w:pgMar w:top="1000" w:bottom="1000" w:left="{margin}" w:right="{margin}" w:header="400" w:footer="400"/></w:sectPr></w:body></w:document>'
+    root=ET.fromstring(xml)
+    nsmap={'w':ns}
+    for tbl in root.findall('.//w:tbl',nsmap):
+        widths=[int(c.get('{'+ns+'}w')) for c in tbl.findall('w:tblGrid/w:gridCol',nsmap)]
+        assert sum(widths)==content_width
+        for row in tbl.findall('w:tr',nsmap):
+            assert row.find('w:trPr/w:cantSplit',nsmap) is not None
+            assert len(row.findall('w:tc',nsmap))==len(widths)
+    assert len(cards)==126
+    # Confirmar que as fichas preservaram regex e transições da fonte.
+    all_text=''.join(node.text or '' for node in root.findall('.//w:t',nsmap))
+    for lexeme,pattern,path in cards:
+        assert pattern.replace('`','') in all_text
+        for transition in path.replace('`','').split('; '):assert transition in all_text
+    styles=f'<w:styles xmlns:w="{ns}"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri"/><w:lang w:val="pt-BR"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:widowControl/></w:pPr></w:pPrDefault></w:docDefaults>'
+    for name,size,bold in [('Normal',22,False),('Code',19,False),('Title',36,True),('Heading1',30,True),('Heading2',26,True),('Heading3',23,True),('TableText',21,False),('TableCode',19,False),('CardTitle',23,True),('TableGap',6,False)]:
+        heading=name.startswith('Heading') or name in ['Title','CardTitle']
+        spacing='<w:spacing w:before="'+('220' if heading else '0')+'" w:after="'+('100' if heading else '50')+'" w:line="260" w:lineRule="auto"/>'
+        keep='<w:keepNext/>' if heading else ''
+        if name=='Heading1':keep+='<w:pageBreakBefore/>'
+        styles+=f'<w:style w:type="paragraph" w:styleId="{name}"><w:name w:val="{name}"/><w:pPr>{keep}{spacing}<w:wordWrap/></w:pPr><w:rPr><w:sz w:val="{size}"/>'+('<w:b/>' if bold else '')+('<w:rFonts w:ascii="Consolas" w:hAnsi="Consolas"/>' if name in ['Code','TableCode'] else '')+'</w:rPr></w:style>'
     styles+='</w:styles>'
     files={
-        '[Content_Types].xml':'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/></Types>',
+        '[Content_Types].xml':'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/word/footer1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/></Types>',
         '_rels/.rels':'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="r1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>',
-        'word/_rels/document.xml.rels':'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="styles" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>',
+        'word/_rels/document.xml.rels':'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="styles" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/><Relationship Id="footer" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer1.xml"/></Relationships>',
+        'word/footer1.xml':f'<w:ftr xmlns:w="{ns}"><w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:t xml:space="preserve">Dart — Análise léxica • Página </w:t></w:r><w:fldSimple w:instr="PAGE"/></w:p></w:ftr>',
         'word/document.xml':xml, 'word/styles.xml':styles,
     }
     for value in files.values():ET.fromstring(value)
