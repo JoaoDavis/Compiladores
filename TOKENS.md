@@ -1,4 +1,4 @@
-﻿# Tokens da linguagem Dart
+# Tokens da linguagem Dart
 
 Este documento reúne os elementos léxicos do Dart como referência para o desenvolvimento do compilador. A implementação atual do projeto apenas lê e exibe arquivos `.txt`: ela ainda não reconhece tokens. A referência abaixo acompanha a documentação Dart 3.13.7; recursos e regras podem mudar entre versões.
 
