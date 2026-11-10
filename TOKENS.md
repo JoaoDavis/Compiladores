@@ -1,107 +1,75 @@
-# Tokens da linguagem Dart
+﻿# Analise lexica de Dart: tokens, regex e automatos
 
-Este documento reúne os elementos léxicos do Dart como referência para o desenvolvimento do compilador. A implementação atual do projeto apenas lê e exibe arquivos `.txt`: ela ainda não reconhece tokens. A referência abaixo acompanha a documentação Dart 3.13.7; recursos e regras podem mudar entre versões.
+Este catalogo define os tokens planejados para o compilador. O codigo atual apenas le arquivos `.txt`; a analise lexica ainda sera implementada. Padroes abaixo usam regex estilo PCRE aplicada na posicao atual. O lexer escolhe o maior lexema, guarda linha e coluna e classifica palavras apos ler o identificador inteiro.
 
-## Palavras da linguagem
+## Classes, expressoes regulares e automatos
 
-Palavras são sensíveis a maiúsculas e minúsculas. As categorias abaixo seguem a [lista oficial](https://dart.dev/language/keywords):
+`F` designa estado final. Uma transicao nao indicada encerra o lexema ou sinaliza erro. `D=[0-9]`, `H=[0-9a-fA-F]`, `L=[A-Za-z_$]`, `C=[A-Za-z0-9_$]`.
 
-- **Reservadas:** `assert`, `break`, `case`, `catch`, `class`, `const`, `continue`, `default`, `do`, `else`, `enum`, `extends`, `false`, `final`, `finally`, `for`, `if`, `in`, `is`, `new`, `null`, `rethrow`, `return`, `super`, `switch`, `this`, `throw`, `true`, `try`, `var`, `void`, `with`, `while`.
-- **Dependentes de contexto:** `await`, `yield` podem ser identificadores em certos contextos.
-- **Identificadores internos:** `abstract`, `as`, `covariant`, `deferred`, `dynamic`, `export`, `extension`, `external`, `factory`, `Function`, `get`, `implements`, `import`, `interface`, `late`, `library`, `mixin`, `operator`, `part`, `required`, `set`, `static`, `type`, `typedef`. Podem ser identificadores, mas não nomes de tipos, extensões ou prefixos de importação.
-- **Palavras contextuais sem restrição de identificador:** `async`, `base`, `hide`, `of`, `on`, `sealed`, `show`, `sync`, `when`.
+| Token | Regex | Automato | Conteudo |
+| --- | --- | --- | --- |
+| IDENTIFICADOR | `[A-Za-z_$][A-Za-z0-9_$]*` | `q0 --L--> q1(F); q1 --C--> q1` | `nome`, `_x`, `$valor`, `item2`; inclui nomes de tipos como `int` e `String`. |
+| PALAVRA | Mesmo regex do identificador + comparacao exata com lista abaixo | Mesmo automato; consulta tabela de palavras em `q1` | Reservadas e contextuais. |
+| INTEIRO_DECIMAL | `[0-9]+` | `q0 --D--> q1(F); q1 --D--> q1` | `0`, `42`. Sinal e token separado. |
+| INTEIRO_HEXADECIMAL | `0[xX][0-9a-fA-F]+` | `q0 --0--> q1 --[xX]--> q2 --H--> q3(F); q3 --H--> q3` | `0xFF`, `0X2a`. |
+| REAL | `([0-9]+\.[0-9]+|\.[0-9]+)([eE][+-]?[0-9]+)?|[0-9]+[eE][+-]?[0-9]+` | Ramo `D+` e/ou ponto; apos ponto exige `D`; ramo de expoente `e/E`, sinal opcional, exige `D`; repeticao de `D` nos finais | `3.14`, `.5`, `1e3`, `2.5E-2`. |
+| BOOLEANO | `true|false` como palavra completa | Caminhos lineares `t-r-u-e` e `f-a-l-s-e`, finais no ultimo caractere | `true`, `false`. |
+| NULO | `null` como palavra completa | `q0 --n--> q1 --u--> q2 --l--> q3 --l--> q4(F)` | `null`. |
+| STRING_SIMPLES | `'([^'\\\r\n$]|\\[^\r\n])*'`, sem interpolacao | Inicio com `'`, estado corpo; `\` leva ao estado escape; `'` fecha | Texto entre aspas simples; validar escapes. |
+| STRING_DUPLA | `"([^"\\\r\n$]|\\[^\r\n])*"`, sem interpolacao | Igual a simples, com `"` delimitando | Texto entre aspas duplas. |
+| STRING_BRUTA | `r'[^'\r\n]*'|r"[^"\r\n]*"` | `r`, aspas, corpo; mesmas aspas fecham | `r'\n'`; sem escapes ou interpolacao. |
+| OPERADOR | Uniao das regex literais da tabela de simbolos | Trie de simbolos; cada lexema completo e estado final | Operacoes, atribuicoes, acesso e expansao. |
+| DELIMITADOR | `\(|\)|\[|\]|\{|\}|,|;|:` | Uma aresta por simbolo ate estado final | Agrupamento e separacao. |
+| ESPACO | `[ \t\r\n]+` | `q0 --espaco--> q1(F); q1 --espaco--> q1` | Descartar; atualizar posicao. |
+| COMENTARIO_LINHA | `//[^\r\n]*` | Dois `/` ate estado final; laco enquanto nao for quebra | `//` e `///`. |
+| SCRIPT_TAG | `\#![^\r\n]*` | `#`, `!`, demais caracteres ate quebra | Apenas no inicio do arquivo. |
+| EOF | Nao ha regex consumidora | Estado terminal do leitor | Fim da entrada. |
+| ERRO_LEXICO | Nao e lexema valido | Transicao ausente ou fim em estado nao final | Caractere invalido ou token incompleto, com posicao. |
 
-`true`, `false` e `null` também representam literais. Nomes como `int`, `double`, `String` e `bool` são identificadores de tipos, não palavras reservadas.
+As regex de strings acima cobrem apenas casos sem interpolacao. O automato finito das strings com tres aspas sem interpolacao acompanha o tipo de aspas e a sequencia de ate tres aspas para detectar fechamento; aceita quebras de linha.
 
-## Identificadores e literais
+## Todas as palavras da linguagem
 
-| Categoria | Exemplos | Descrição |
-| --- | --- | --- |
-| Identificador | `nome`, `_privado`, `$valor`, `item2` | Nome iniciado por letra ASCII, `_` ou `$`, seguido também por dígitos. A interpretação de palavras contextuais depende da posição. |
-| Inteiro | `42`, `0xFF` | Número decimal ou hexadecimal. O sinal negativo é um operador separado. |
-| Ponto flutuante | `3.14`, `.5`, `1e3`, `2.5E-2` | Número decimal com fração e/ou expoente. |
-| Texto | `'olá'`, `"olá"`, `'''várias linhas'''` | Aspas simples ou duplas; três aspas permitem várias linhas. |
-| Texto bruto | `r'\n'` | Prefixo `r` desativa escapes e interpolação. |
-| Booleano e nulo | `true`, `false`, `null` | Valores literais representados por palavras reservadas. |
+A palavra inteira deve ser comparada apos o reconhecimento do identificador. Assim, `classificacao` nao vira `class` mais outro token. As categorias seguem a documentacao oficial de Dart.
 
-Strings comuns aceitam escapes, como `\n`, `\t`, `\\` e `\u{1F600}`, e interpolação com `$nome` ou `${expressão}`. A expressão interpolada exige análise léxica em seu interior. Listas, conjuntos, mapas e registros são construções sintáticas formadas por vários tokens, não tokens únicos.
+- Reservadas: `assert`, `break`, `case`, `catch`, `class`, `const`, `continue`, `default`, `do`, `else`, `enum`, `extends`, `false`, `final`, `finally`, `for`, `if`, `in`, `is`, `new`, `null`, `rethrow`, `return`, `super`, `switch`, `this`, `throw`, `true`, `try`, `var`, `void`, `with`, `while`.
+- Dependentes do contexto: `await`, `yield`.
+- Identificadores internos: `abstract`, `as`, `covariant`, `deferred`, `dynamic`, `export`, `extension`, `external`, `factory`, `Function`, `get`, `implements`, `import`, `interface`, `late`, `library`, `mixin`, `operator`, `part`, `required`, `set`, `static`, `type`, `typedef`. Nao podem nomear tipos, extensoes ou prefixos de importacao, mas podem identificar outros elementos.
+- Contextuais sem restricao de identificador: `async`, `base`, `hide`, `of`, `on`, `sealed`, `show`, `sync`, `when`.
 
-## Operadores e pontuação
+`true`, `false` e `null` tambem sao literais. `as` e `is` sao palavras; `is!` pode ser lido como `is` seguido de `!`.
 
-Os símbolos abaixo apresentam as formas usadas na sintaxe; algumas formas são sequências de tokens cuja interpretação depende do parser. Consulte os [operadores oficiais](https://dart.dev/language/operators) para precedência e significado detalhado.
+## Regex e automato de cada simbolo
 
-| Grupo | Formas | Uso |
-| --- | --- | --- |
-| Aritméticos | `+` `-` `*` `/` `~/` `%` `++` `--` | Operações numéricas, incremento e decremento. |
-| Comparação | `==` `!=` `<` `>` `<=` `>=` | Igualdade e ordenação. |
-| Tipos | `as` `is` `is!` | Conversão e teste de tipo. |
-| Lógicos | `!` `&&` `\|\|` | Negação, conjunção e disjunção. |
-| Bits e deslocamento | `~` `&` `\|` `^` `<<` `>>` `>>>` | Operações bit a bit. |
-| Atribuição | `=` `+=` `-=` `*=` `/=` `~/=` `%=` `&=` `\|=` `^=` `<<=` `>>=` `>>>=` `??=` | Atribuição simples, composta e condicional a nulo. |
-| Nulidade e condição | `?` `:` `??` `?.` `?[]` `!` | Condicional, acesso seguro, valor alternativo e afirmação de não nulidade. |
-| Acesso e cascata | `.` `..` `?..` `[]` `()` | Acesso a membros, cascata, índice e chamada. |
-| Coleções | `...` `...?` | Expansão de elementos, inclusive com tratamento de nulo. |
-| Outros | `=>` `@` `#` | Corpo de expressão, anotação e literal de símbolo. |
-| Delimitadores | `(` `)` `[` `]` `{` `}` `,` `;` `:` | Agrupamento, coleções, blocos e separação. |
+Para cada lexema da tabela, a regex e o texto literal com `\ . ? + * | ^ ( ) [ ] { }` escapados. Exemplos: `+` -> `\+`; `??=` -> `\?\?=`; `...` -> `\.\.\.`; `|=` -> `\|=`. O automato individual de todo simbolo `c1...cn` e `q0 --c1--> q1 --c2--> ... --cn--> qn(F)`. Essa construcao define regex e automato para **cada simbolo** listado. Unir os caminhos num trie permite compartilhar prefixos; guarde o ultimo estado final para selecionar o lexema mais longo.
 
-## Espaços, comentários e entrada
+| Classe | Lexemas |
+| --- | --- |
+| Aritmeticos | `+` `-` `*` `/` `~/` `%` `++` `--` |
+| Comparacao | `==` `!=` `<` `>` `<=` `>=` |
+| Logicos | `!` `&&` `\|\|` |
+| Bits | `~` `&` `\|` `^` `<<` `>>` `>>>` |
+| Atribuicao | `=` `+=` `-=` `*=` `/=` `~/=` `%=` `&=` `\|=` `^=` `<<=` `>>=` `>>>=` `??=` |
+| Nulidade e acesso | `?` `:` `??` `?.` `.` `..` `?..` |
+| Expansao | `...` `...?` |
+| Outros | `=>` `@` `#` |
+| Delimitadores | `(` `)` `[` `]` `{` `}` `,` `;` `:` |
 
-Espaços, tabulações e quebras de linha separam elementos e normalmente são descartados. `//` inicia comentário até o fim da linha; `/* ... */` delimita comentário de bloco, que pode ser aninhado. Comentários de documentação usam `///` ou `/** ... */`. Uma linha inicial `#!` pode identificar o interpretador de um script. O fim de arquivo pode ser representado por um token interno EOF; caracteres inválidos e strings ou comentários não terminados devem gerar diagnóstico com posição.
+`?[]`, `[]` e `()` podem ser sequencias de simbolos. A interpretacao de `>` em tipos genericos exige coordenacao com o parser.
 
-Ao implementar o analisador, reconheça as sequências mais longas válidas e preserve linha e coluna. A divisão de `>` em contextos de genéricos e a interpolação de strings exigem atenção ao contexto; a gramática oficial é a referência para os casos ambíguos.
+## Casos sem regex convencional completa
 
-## Referências
+- **Comentario de bloco `/* ... */`, incluindo `/** ... */`:** pode ser aninhado sem limite fixo. Regex classica e automato finito nao contam profundidade arbitraria. Use contador: `/*` aumenta; `*/` diminui; termina em zero. Um automato de pilha modela esse caso.
+- **Interpolacao de string `$nome` ou `${expressao}`:** trechos de texto possuem automatos finitos, mas expressoes com chaves aninhadas requerem pilha ou parser. Alterne estados texto/expressao e conte delimitadores.
+- **String de tres aspas com interpolacao:** o delimitador e regular; a expressao interpolada tem a limitacao acima. Sem interpolacao, use automato que acompanha ate tres aspas finais.
+- **Palavras contextuais:** o lexema tem regex de identificador, mas a funcao sintatica depende da posicao; classificacao final pelo parser.
 
-- [Especificação da linguagem Dart](https://spec.dart.dev/DartLangSpecDraft.pdf), especialmente as regras léxicas.
+Uma string ou comentario sem fechamento gera `ERRO_LEXICO`. Uma regex com recurso especifico de recursao de certa biblioteca nao e uma expressao regular classica.
+
+## Fontes
+
+- [Especificacao da linguagem Dart](https://spec.dart.dev/DartLangSpecDraft.pdf), regras lexicas.
 - [Palavras-chave](https://dart.dev/language/keywords).
 - [Operadores](https://dart.dev/language/operators).
 - [Tipos e literais](https://dart.dev/language/built-in-types).
-- [Comentários](https://dart.dev/language/comments).
-
-## Expressoes regulares dos tokens
-
-Padroes em sintaxe semelhante a PCRE, aplicados no inicio da entrada restante. A implementacao em C pode precisar de adaptacoes. Use a maior correspondencia e registre linha e coluna. As barras verticais em blocos de codigo indicam alternativas.
-
-### Identificadores e numeros
-
-```regex
-IDENTIFICADOR = [A-Za-z_$][A-Za-z0-9_$]*
-INTEIRO       = 0[xX][0-9a-fA-F]+|[0-9]+
-REAL          = ([0-9]+\.[0-9]+|\.[0-9]+)([eE][+-]?[0-9]+)?|[0-9]+[eE][+-]?[0-9]+
-```
-
-Reconheca o identificador inteiro e compare seu texto com cada palavra listada acima. Assim, cada palavra tem como padrao seu proprio texto completo, e `classificacao` nao vira `class` seguido de outro token. Palavras contextuais dependem do parser. O sinal de um numero e um token separado. Diagnostique prefixos numericos incompletos como `0x` e `1e+`.
-
-### Simbolos
-
-Cada padrao abaixo reconhece um lexema da categoria. `\|` reconhece o caractere vertical literal; `|` sem escape separa alternativas.
-
-```regex
-ARITMETICO  = \+\+|--|~/|\+|-|\*|/|%
-COMPARACAO  = ==|!=|<=|>=|<|>
-LOGICO      = &&|\|\||!
-BITS        = >>>|>>|<<|~|&|\||\^
-ATRIBUICAO  = >>>=|>>=|<<=|~/=|\?\?=|\+=|-=|\*=|/=|%=|&=|\|=|\^=|=
-ACESSO      = \?\.\.|\.\.\.|\.\.\.\?|\.\.|\?\.|\.
-CONDICIONAL = \?\?|\?|:
-OUTROS      = =>|@|#
-DELIMITADOR = \(|\)|\[|\]|\{|\}|,|;|:
-```
-
-Escolha sempre o maior lexema valido, independentemente da ordem das alternativas: `...` antes de `..`, e `>>>=` antes de `>>>`. `as` e `is` sao palavras; `is!`, `?[]`, `[]` e `()` podem ser tratados como combinacoes de tokens. O tratamento de `>` em tipos genericos depende da estrategia do lexer e do parser.
-
-### Strings, comentarios e espacos
-
-```regex
-ESPACO              = [ \t\r\n]+
-COMENTARIO_LINHA    = //[^\r\n]*
-SCRIPT_INICIAL      = \#![^\r\n]*
-STRING_SIMPLES      = '([^'\\\r\n$]|\\[^\r\n])*'
-STRING_DUPLA        = "([^"\\\r\n$]|\\[^\r\n])*"
-STRING_BRUTA_SIMPLES = r'[^'\r\n]*'
-STRING_BRUTA_DUPLA   = r"[^"\r\n]*"
-```
-
-A linha de script so e valida no inicio do arquivo. Comentarios de linha incluem `///`. Os padroes de strings comuns acima cobrem somente strings de uma linha sem interpolacao; validacao dos escapes exige regras adicionais. Strings com tres aspas permitem varias linhas e precisam reconhecer o delimitador completo. Interpolacao com `$nome` ou `${expressao}` exige alternar entre texto e analise de expressao, inclusive em casos aninhados.
-
-Comentarios de bloco `/* ... */` podem ser aninhados: use um contador de profundidade, pois regex convencional sem recursao nao reconhece aninhamento arbitrario. Reporte strings e comentarios sem fechamento. EOF e uma condicao da entrada, nao um lexema. Consulte a especificacao oficial para todas as regras de espaco, escapes e casos de contexto.
+- [Comentarios](https://dart.dev/language/comments).
