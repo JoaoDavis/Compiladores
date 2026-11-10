@@ -57,3 +57,51 @@ Ao implementar o analisador, reconheça as sequências mais longas válidas e pr
 - [Operadores](https://dart.dev/language/operators).
 - [Tipos e literais](https://dart.dev/language/built-in-types).
 - [Comentários](https://dart.dev/language/comments).
+
+## Expressoes regulares dos tokens
+
+Padroes em sintaxe semelhante a PCRE, aplicados no inicio da entrada restante. A implementacao em C pode precisar de adaptacoes. Use a maior correspondencia e registre linha e coluna. As barras verticais em blocos de codigo indicam alternativas.
+
+### Identificadores e numeros
+
+```regex
+IDENTIFICADOR = [A-Za-z_$][A-Za-z0-9_$]*
+INTEIRO       = 0[xX][0-9a-fA-F]+|[0-9]+
+REAL          = ([0-9]+\.[0-9]+|\.[0-9]+)([eE][+-]?[0-9]+)?|[0-9]+[eE][+-]?[0-9]+
+```
+
+Reconheca o identificador inteiro e compare seu texto com cada palavra listada acima. Assim, cada palavra tem como padrao seu proprio texto completo, e `classificacao` nao vira `class` seguido de outro token. Palavras contextuais dependem do parser. O sinal de um numero e um token separado. Diagnostique prefixos numericos incompletos como `0x` e `1e+`.
+
+### Simbolos
+
+Cada padrao abaixo reconhece um lexema da categoria. `\|` reconhece o caractere vertical literal; `|` sem escape separa alternativas.
+
+```regex
+ARITMETICO  = \+\+|--|~/|\+|-|\*|/|%
+COMPARACAO  = ==|!=|<=|>=|<|>
+LOGICO      = &&|\|\||!
+BITS        = >>>|>>|<<|~|&|\||\^
+ATRIBUICAO  = >>>=|>>=|<<=|~/=|\?\?=|\+=|-=|\*=|/=|%=|&=|\|=|\^=|=
+ACESSO      = \?\.\.|\.\.\.|\.\.\.\?|\.\.|\?\.|\.
+CONDICIONAL = \?\?|\?|:
+OUTROS      = =>|@|#
+DELIMITADOR = \(|\)|\[|\]|\{|\}|,|;|:
+```
+
+Escolha sempre o maior lexema valido, independentemente da ordem das alternativas: `...` antes de `..`, e `>>>=` antes de `>>>`. `as` e `is` sao palavras; `is!`, `?[]`, `[]` e `()` podem ser tratados como combinacoes de tokens. O tratamento de `>` em tipos genericos depende da estrategia do lexer e do parser.
+
+### Strings, comentarios e espacos
+
+```regex
+ESPACO              = [ \t\r\n]+
+COMENTARIO_LINHA    = //[^\r\n]*
+SCRIPT_INICIAL      = \#![^\r\n]*
+STRING_SIMPLES      = '([^'\\\r\n$]|\\[^\r\n])*'
+STRING_DUPLA        = "([^"\\\r\n$]|\\[^\r\n])*"
+STRING_BRUTA_SIMPLES = r'[^'\r\n]*'
+STRING_BRUTA_DUPLA   = r"[^"\r\n]*"
+```
+
+A linha de script so e valida no inicio do arquivo. Comentarios de linha incluem `///`. Os padroes de strings comuns acima cobrem somente strings de uma linha sem interpolacao; validacao dos escapes exige regras adicionais. Strings com tres aspas permitem varias linhas e precisam reconhecer o delimitador completo. Interpolacao com `$nome` ou `${expressao}` exige alternar entre texto e analise de expressao, inclusive em casos aninhados.
+
+Comentarios de bloco `/* ... */` podem ser aninhados: use um contador de profundidade, pois regex convencional sem recursao nao reconhece aninhamento arbitrario. Reporte strings e comentarios sem fechamento. EOF e uma condicao da entrada, nao um lexema. Consulte a especificacao oficial para todas as regras de espaco, escapes e casos de contexto.
