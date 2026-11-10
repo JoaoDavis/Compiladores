@@ -1,38 +1,60 @@
-# Analise lexica de Dart: tokens, regex e automatos
+# Análise léxica de Dart: classificações, regex e autômatos
 
-Este catalogo define os tokens planejados para o compilador. O codigo atual apenas le arquivos `.txt`; a analise lexica ainda sera implementada. Padroes abaixo usam regex estilo PCRE aplicada na posicao atual. O lexer escolhe o maior lexema, guarda linha e coluna e classifica palavras apos ler o identificador inteiro.
+Documento de referência para a implementação do compilador. O código atual lê arquivos `.txt`; este catálogo especifica o reconhecimento léxico a implementar. A referência é o Dart 3 documentado em dart.dev, incluindo separadores numéricos de Dart 3.6 ou superior. A lista de palavras segue a página oficial de palavras-chave consultada em 10/11/2026. Propostas experimentais da branch `main` do SDK não alteram automaticamente este catálogo.
 
-## Classes, expressoes regulares e automatos
+## Convenções de reconhecimento
 
-`F` designa estado final. Uma transicao nao indicada encerra o lexema ou sinaliza erro. `D=[0-9]`, `H=[0-9a-fA-F]`, `L=[A-Za-z_$]`, `C=[A-Za-z0-9_$]`.
+Cada ficha apresenta conteúdo, regex e autômato por transições. Uma tabela de transições é uma representação formal de autômato, equivalente a um diagrama de estados. `q0` é o inicial; os finais são indicados em cada ficha. Transições ausentes vão ao estado de rejeição `⊥`, que possui laço para qualquer entrada. Na varredura, guarde o último estado final e retorne ao fim do maior lexema válido. O caractere de separação não faz parte do token.
 
-| Token | Regex | Automato | Conteudo |
-| --- | --- | --- | --- |
-| IDENTIFICADOR | `[A-Za-z_$][A-Za-z0-9_$]*` | `q0 --L--> q1(F); q1 --C--> q1` | `nome`, `_x`, `$valor`, `item2`; inclui nomes de tipos como `int` e `String`. |
-| PALAVRA | Mesmo regex do identificador + comparacao exata com lista abaixo | Mesmo automato; consulta tabela de palavras em `q1` | Reservadas e contextuais. |
-| INTEIRO_DECIMAL | `[0-9]+` | `q0 --D--> q1(F); q1 --D--> q1` | `0`, `42`. Sinal e token separado. |
-| INTEIRO_HEXADECIMAL | `0[xX][0-9a-fA-F]+` | `q0 --0--> q1 --[xX]--> q2 --H--> q3(F); q3 --H--> q3` | `0xFF`, `0X2a`. |
-| REAL | `([0-9]+\.[0-9]+|\.[0-9]+)([eE][+-]?[0-9]+)?|[0-9]+[eE][+-]?[0-9]+` | Ramo `D+` e/ou ponto; apos ponto exige `D`; ramo de expoente `e/E`, sinal opcional, exige `D`; repeticao de `D` nos finais | `3.14`, `.5`, `1e3`, `2.5E-2`. |
-| BOOLEANO | `true|false` como palavra completa | Caminhos lineares `t-r-u-e` e `f-a-l-s-e`, finais no ultimo caractere | `true`, `false`. |
-| NULO | `null` como palavra completa | `q0 --n--> q1 --u--> q2 --l--> q3 --l--> q4(F)` | `null`. |
-| STRING_SIMPLES | `'([^'\\\r\n$]|\\[^\r\n])*'`, sem interpolacao | Inicio com `'`, estado corpo; `\` leva ao estado escape; `'` fecha | Texto entre aspas simples; validar escapes. |
-| STRING_DUPLA | `"([^"\\\r\n$]|\\[^\r\n])*"`, sem interpolacao | Igual a simples, com `"` delimitando | Texto entre aspas duplas. |
-| STRING_BRUTA | `r'[^'\r\n]*'|r"[^"\r\n]*"` | `r`, aspas, corpo; mesmas aspas fecham | `r'\n'`; sem escapes ou interpolacao. |
-| OPERADOR | Uniao das regex literais da tabela de simbolos | Trie de simbolos; cada lexema completo e estado final | Operacoes, atribuicoes, acesso e expansao. |
-| DELIMITADOR | `\(|\)|\[|\]|\{|\}|,|;|:` | Uma aresta por simbolo ate estado final | Agrupamento e separacao. |
-| ESPACO | `[ \t\r\n]+` | `q0 --espaco--> q1(F); q1 --espaco--> q1` | Descartar; atualizar posicao. |
-| COMENTARIO_LINHA | `//[^\r\n]*` | Dois `/` ate estado final; laco enquanto nao for quebra | `//` e `///`. |
-| SCRIPT_TAG | `\#![^\r\n]*` | `#`, `!`, demais caracteres ate quebra | Apenas no inicio do arquivo. |
-| EOF | Nao ha regex consumidora | Estado terminal do leitor | Fim da entrada. |
-| ERRO_LEXICO | Nao e lexema valido | Transicao ausente ou fim em estado nao final | Caractere invalido ou token incompleto, com posicao. |
+Regex em sintaxe compatível com Python `re`/PCRE, aplicada na posição atual (`match`, não busca livre). Para testar um lexema isolado, use `fullmatch`. O lookahead `(?!...)` verifica sem consumir; pode ser substituído no lexer pela consulta ao próximo caractere. Não use `\b` como substituto da fronteira de identificador, pois `$` também pertence a identificadores Dart.
 
-As regex de strings acima cobrem apenas casos sem interpolacao. O automato finito das strings com tres aspas sem interpolacao acompanha o tipo de aspas e a sequencia de ate tres aspas para detectar fechamento; aceita quebras de linha.
+Prioridades de varredura: prefixos de três aspas antes de strings de uma aspa; strings prefixadas por r antes do identificador isolado r; comentários antes de operadores / e *. SCRIPT_TAG e BOM são aceitos apenas no início. Dentro de strings e comentários, valem as regras do estado atual. Após reconhecer um identificador inteiro, consulte a lista de palavras.
 
-## Fichas individuais de palavras
+Abreviações nas transições: `D=[0-9]`, `H=[0-9a-fA-F]`, `L=[A-Za-z_$]`, `C=[A-Za-z0-9_$]`; `EOF` é fim da entrada, `ε` é ação sem consumo. Cada ocorrência de uma submáquina deve ser instanciada no estado de origem e retornar ao destino indicado. Isso define um autômato finito expandível, não uma chamada recursiva, salvo os casos expressamente descritos com pilha.
 
-Cada linha abaixo define um token de palavra por seu lexema completo. O automato especificado e um caminho linear, com um estado por caractere: `q0 --c1--> q1 --c2--> ... --cn--> qn(F)`. Para cada linha, a coluna de caminho enumera **todas** as transicoes; `F` e o estado final. A regex inclui uma verificacao de que o proximo caractere nao continua um identificador. Na implementacao, a opcao mais simples e ler o identificador inteiro e entao comparar seu texto com a palavra; isso preserva `classificacao` como um unico identificador. O lookahead `(?!...)` nao consome o caractere seguinte.
+## Catálogo completo de classificações
 
-| Categoria | Token | Regex exata | Caminho do automato |
+| Classificação | O que entra |
+| --- | --- |
+| IDENTIFICADOR | Nomes de variáveis, funções e tipos; palavras da linguagem são classificadas após a leitura completa. |
+| PALAVRA_RESERVADA / CONTEXTUAL / INTERNA | Todas as palavras das fichas individuais; distinguir contexto no parser. |
+| INTEIRO_DECIMAL / INTEIRO_HEXADECIMAL / REAL | Literais numéricos, incluindo separadores _ entre dígitos. |
+| BOOLEANO / NULO | true, false e null; são palavras reservadas com valor literal. |
+| STRING_SIMPLES / DUPLA | Texto de uma linha, escapes e interpolação simples $nome. |
+| STRING_MULTILINHA_SIMPLES / DUPLA | Texto com três aspas, quebras de linha, escapes e $nome. |
+| STRING_BRUTA_SIMPLES / DUPLA / MULTILINHA_SIMPLES / MULTILINHA_DUPLA | Texto prefixado por r, sem escapes nem interpolação. |
+| STRING_INTERPOLADA e fragmentos | Texto e marcadores ${ e } intercalados com tokens de expressões. |
+| OPERADOR / DELIMITADOR / OUTROS_SIMBOLOS | Cada símbolo listado nas fichas individuais. |
+| ESPACO / COMENTARIO_LINHA / COMENTARIO_BLOCO | Separadores e comentários; normalmente descartados. Documentação pode ser preservada. |
+| SCRIPT_TAG / BOM | Cabeçalho #! inicial e marca Unicode U+FEFF inicial. |
+| EOF / ERRO_LEXICO | Condições internas do analisador, sem lexema regular consumido. |
+
+Listas, mapas, conjuntos, registros, anotações e literais de símbolo como `#nome` são construções sintáticas de vários tokens. `int`, `double`, `String`, `bool`, `List`, `print` e `main` entram como identificadores. Comentários e espaços são reconhecidos pelo lexer, embora normalmente não sejam entregues ao parser. O sinal de `-42` é um operador separado.
+
+## Identificadores e palavras
+
+### IDENTIFICADOR
+
+Conteúdo: nome, _privado, $valor, item2.
+
+Expressão regular (expandida):
+
+```regex
+[A-Za-z_$][A-Za-z0-9_$]*
+```
+
+Autômato: inicial `q0`; estados {q0,q1}; finais {q1}.
+
+| Origem | Entrada / condição | Destino / ação |
+| --- | --- | --- |
+| q0 | L | q1 |
+| q1 | C | q1 |
+
+### Fichas individuais de palavras
+
+Cada linha define um autômato com estados `q0` até `qn`, onde `n` é o comprimento da palavra; inicial `q0`, único final `qn`. A coluna de autômato contém todas as transições. A fronteira da regex é verificada externamente ao caminho de letras: aceitar apenas se o próximo caractere não pertence a `C` ou é EOF. Alternativamente, leia IDENTIFICADOR inteiro e consulte a tabela. Assim `ifade` permanece identificador.
+
+| Categoria | Lexema | Regex exata | Autômato |
 | --- | --- | --- | --- |
 | Reservada | `assert` | `assert(?![A-Za-z0-9_$])` | `q0 --a--> q1; q1 --s--> q2; q2 --s--> q3; q3 --e--> q4; q4 --r--> q5; q5 --t--> q6 (F)` |
 | Reservada | `break` | `break(?![A-Za-z0-9_$])` | `q0 --b--> q1; q1 --r--> q2; q2 --e--> q3; q3 --a--> q4; q4 --k--> q5 (F)` |
@@ -103,91 +125,593 @@ Cada linha abaixo define um token de palavra por seu lexema completo. O automato
 | Contextual livre | `sync` | `sync(?![A-Za-z0-9_$])` | `q0 --s--> q1; q1 --y--> q2; q2 --n--> q3; q3 --c--> q4 (F)` |
 | Contextual livre | `when` | `when(?![A-Za-z0-9_$])` | `q0 --w--> q1; q1 --h--> q2; q2 --e--> q3; q3 --n--> q4 (F)` |
 
-`true`, `false` e `null` sao literais alem de palavras. `await` e `yield` dependem de contexto; as palavras de identificador interno nao podem nomear tipos, extensoes ou prefixos de importacao. As palavras contextuais livres podem ser identificadores. O parser resolve esses usos.
+Reservadas não podem ser identificadores. `await` e `yield` têm restrições dependentes de contexto. Identificadores internos não podem nomear tipos, extensões ou prefixos de importação, mas podem identificar outros elementos. Contextuais livres podem ser usados como identificadores; o parser decide seu papel gramatical. `true`, `false` e `null` são classificados como BOOLEANO e NULO, sem emitir um segundo token PALAVRA.
 
-## Fichas individuais de simbolos
+### BOOLEANO
 
-A regex esta escrita em notacao PCRE. O caminho mostra cada transicao, inclusive estados finais de lexemas que sao prefixos de outro. Se duas classes listam o mesmo simbolo (`:`), ha **um unico lexema**: o parser decide seu papel.
+Conteúdo: true, false
 
-| Classe | Token | Regex exata | Caminho do automato |
+Expressão regular (expandida):
+
+```regex
+(?:true|false)(?![A-Za-z0-9_$])
+```
+
+Autômato: inicial `q0`; estados q0 e os estados dos caminhos abaixo; finais {true4, false5}.
+
+| Origem | Entrada / condição | Destino / ação |
+| --- | --- | --- |
+| q0 | t | true1 |
+| true1 | r | true2 |
+| true2 | u | true3 |
+| true3 | e | true4 |
+| q0 | f | false1 |
+| false1 | a | false2 |
+| false2 | l | false3 |
+| false3 | s | false4 |
+| false4 | e | false5 |
+
+### NULO
+
+Conteúdo: null
+
+Expressão regular (expandida):
+
+```regex
+(?:null)(?![A-Za-z0-9_$])
+```
+
+Autômato: inicial `q0`; estados q0 e os estados dos caminhos abaixo; finais {null4}.
+
+| Origem | Entrada / condição | Destino / ação |
+| --- | --- | --- |
+| q0 | n | null1 |
+| null1 | u | null2 |
+| null2 | l | null3 |
+| null3 | l | null4 |
+
+## Números
+
+### INTEIRO_DECIMAL
+
+Conteúdo: Dígitos decimais; um ou mais _ apenas entre dígitos.
+
+Expressão regular (expandida):
+
+```regex
+[0-9](?:_*[0-9])*
+```
+
+Autômato: inicial `q0`; estados {q0,q1,qU}; finais {q1}.
+
+| Origem | Entrada / condição | Destino / ação |
+| --- | --- | --- |
+| q0 | D | q1 |
+| q1 | D | q1 |
+| q1 | _ | qU |
+| qU | _ | qU |
+| qU | D | q1 |
+
+Exemplos: `0`, `42`, `1_000`, `1__000`.
+
+### INTEIRO_HEXADECIMAL
+
+Conteúdo: Prefixo 0x ou 0X e dígitos hexadecimais.
+
+Expressão regular (expandida):
+
+```regex
+0[xX][0-9a-fA-F](?:_*[0-9a-fA-F])*
+```
+
+Autômato: inicial `q0`; estados {q0,q1,q2,q3,qU}; finais {q3}.
+
+| Origem | Entrada / condição | Destino / ação |
+| --- | --- | --- |
+| q0 | 0 | q1 |
+| q1 | x ou X | q2 |
+| q2 | H | q3 |
+| q3 | H | q3 |
+| q3 | _ | qU |
+| qU | _ | qU |
+| qU | H | q3 |
+
+Exemplos: `0xFF`, `0X2a`, `0xAB_CD`.
+
+### REAL
+
+Conteúdo: Número com fração e/ou expoente; sinal inicial separado.
+
+Expressão regular (expandida):
+
+```regex
+(?:[0-9](?:_*[0-9])*\.[0-9](?:_*[0-9])*|\.[0-9](?:_*[0-9])*)(?:[eE][+-]?[0-9](?:_*[0-9])*)?|[0-9](?:_*[0-9])*[eE][+-]?[0-9](?:_*[0-9])*
+```
+
+Autômato: inicial `q0`; estados {q0,qI,qIU,qP,qF,qFU,qX,qS,qE,qEU}; finais {qF,qE}.
+
+| Origem | Entrada / condição | Destino / ação |
+| --- | --- | --- |
+| q0 | D | qI |
+| q0 | . | qP |
+| qI | D | qI |
+| qI | _ | qIU |
+| qIU | _ | qIU |
+| qIU | D | qI |
+| qI | . | qP |
+| qP | D | qF |
+| qF | D | qF |
+| qF | _ | qFU |
+| qFU | _ | qFU |
+| qFU | D | qF |
+| qI ou qF | e ou E | qX |
+| qX | + ou - | qS |
+| qX ou qS | D | qE |
+| qE | D | qE |
+| qE | _ | qEU |
+| qEU | _ | qEU |
+| qEU | D | qE |
+
+Exemplos: `3.14`, `.5`, `1e3`, `2.5E-2`, `1_000.25`, `1e1_0`.
+
+Os estados após `_`, ponto ou sinal do expoente não são finais. A classificação é lexical: `double x = 1;` contém INTEIRO_DECIMAL mesmo que o contexto permita convertê-lo. Regras de valor e faixa são verificadas após a identificação. Prefixos malformados (`0x`, `1e+`, `1_`) devem produzir diagnóstico adequado. O ponto de `1.toString()` pode iniciar acesso; o lexer deve preservar o último reconhecimento válido. Separadores numéricos exigem versão de linguagem >= 3.6.
+
+## Strings e escapes
+
+As fichas seguintes incluem `$nome`, mas não `${expressão}`. Essa separação permite descrever precisamente a parte regular e justificar a parte que exige pilha. `r` minúsculo é o prefixo bruto. Não há token separado de caractere: uma letra entre aspas é uma string.
+
+### Subautômato E: escape
+
+Fragmento auxiliar, não token entregue ao parser. Entrada `e0`; final `eF`; chamado após encontrar uma barra invertida no corpo. Seu número de estados é finito. A interpretação numérica do escape Unicode deve rejeitar valores acima de U+10FFFF.
+
+```regex
+\\(?:[nrbtv]|x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|u\{[0-9a-fA-F]{1,6}\}|[^nrbtvxu\r\n])
+```
+
+| Origem | Entrada | Destino |
+| --- | --- | --- |
+| e0 | \ | e1 |
+| e1 | n,r,b,t,v | eF |
+| e1 | x | x0 |
+| x0 | H | x1 |
+| x1 | H | eF |
+| e1 | u | u0 |
+| u0 | H | u1 |
+| u1 | H | u2 |
+| u2 | H | u3 |
+| u3 | H | eF |
+| u0 | { | b0 |
+| b0 | H | b1 |
+| b1 até b5 | H | próximo b |
+| b1 até b6 | } | eF |
+| e1 | Qualquer caractere exceto n,r,b,t,v,x,u,CR,LF | eF |
+
+Para strings multilinha, use E_M: o mesmo autômato permite também CR e LF na última transição. O escape de aspas, de barra invertida e de dólar está no último ramo. A forma curta `\u` exige quatro dígitos; a forma com chaves exige de um a seis. Regex e transições validam a forma, e a conversão valida o valor Unicode.
+
+### Subautômato I: interpolação simples
+
+Regex: `\$[A-Za-z_][A-Za-z0-9_]*`. Estados `i0,i1,i2`; inicial `i0`, final `i2`: `i0 --$--> i1`, `i1 --[A-Za-z_]--> i2`, `i2 --[A-Za-z0-9_]--> i2`. O identificador dessa forma não contém `$`.
+
+### STRING_SIMPLES
+
+Conteúdo: Delimitador "'"; escapes e $nome, com ${...} tratado na ficha seguinte.
+
+Expressão regular (expandida):
+
+```regex
+'(?:(?:[^'\\$\r\n]|\\(?:[nrbtv]|x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|u\{[0-9a-fA-F]{1,6}\}|[^nrbtvxu\r\n])|\$[A-Za-z_][A-Za-z0-9_]*))*'
+```
+
+Autômato: inicial `q0`; estados {B,F,q0}, mais cópias dos estados de E/E_M e I nas transições indicadas; finais {F}.
+
+| Origem | Entrada / condição | Destino / ação |
+| --- | --- | --- |
+| q0 | ' | B |
+| B | ' | F |
+| B | Caractere diferente das aspas e de CR/LF, barra invertida e $ | B |
+| B | E completo | B |
+| B | I completo | B |
+
+### STRING_DUPLA
+
+Conteúdo: Delimitador '"'; escapes e $nome, com ${...} tratado na ficha seguinte.
+
+Expressão regular (expandida):
+
+```regex
+"(?:(?:[^"\\$\r\n]|\\(?:[nrbtv]|x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|u\{[0-9a-fA-F]{1,6}\}|[^nrbtvxu\r\n])|\$[A-Za-z_][A-Za-z0-9_]*))*"
+```
+
+Autômato: inicial `q0`; estados {B,F,q0}, mais cópias dos estados de E/E_M e I nas transições indicadas; finais {F}.
+
+| Origem | Entrada / condição | Destino / ação |
+| --- | --- | --- |
+| q0 | " | B |
+| B | " | F |
+| B | Caractere diferente das aspas e de CR/LF, barra invertida e $ | B |
+| B | E completo | B |
+| B | I completo | B |
+
+### STRING_MULTILINHA_SIMPLES
+
+Conteúdo: Delimitador "'''"; escapes e $nome, com ${...} tratado na ficha seguinte.
+
+Expressão regular (expandida):
+
+```regex
+'''(?:(?!''')(?:[^\\$]|\\(?:[nrbtv]|x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|u\{[0-9a-fA-F]{1,6}\}|[^nrbtvxu])|\$[A-Za-z_][A-Za-z0-9_]*))*'''
+```
+
+Autômato: inicial `q0`; estados {B,F,Q1,Q2,a1,a2,q0}, mais cópias dos estados de E/E_M e I nas transições indicadas; finais {F}.
+
+| Origem | Entrada / condição | Destino / ação |
+| --- | --- | --- |
+| q0 | ' | a1 |
+| a1 | ' | a2 |
+| a2 | ' | B |
+| B | ' | Q1 |
+| Q1 | ' | Q2 |
+| Q2 | ' | F |
+| B,Q1,Q2 | Caractere diferente das aspas, de barra invertida e de $ (inclui CR/LF) | B |
+| B,Q1,Q2 | E_M completo | B |
+| B,Q1,Q2 | I completo | B |
+
+### STRING_MULTILINHA_DUPLA
+
+Conteúdo: Delimitador '"""'; escapes e $nome, com ${...} tratado na ficha seguinte.
+
+Expressão regular (expandida):
+
+```regex
+"""(?:(?!""")(?:[^\\$]|\\(?:[nrbtv]|x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|u\{[0-9a-fA-F]{1,6}\}|[^nrbtvxu])|\$[A-Za-z_][A-Za-z0-9_]*))*"""
+```
+
+Autômato: inicial `q0`; estados {B,F,Q1,Q2,a1,a2,q0}, mais cópias dos estados de E/E_M e I nas transições indicadas; finais {F}.
+
+| Origem | Entrada / condição | Destino / ação |
+| --- | --- | --- |
+| q0 | " | a1 |
+| a1 | " | a2 |
+| a2 | " | B |
+| B | " | Q1 |
+| Q1 | " | Q2 |
+| Q2 | " | F |
+| B,Q1,Q2 | Caractere diferente das aspas, de barra invertida e de $ (inclui CR/LF) | B |
+| B,Q1,Q2 | E_M completo | B |
+| B,Q1,Q2 | I completo | B |
+
+### STRING_BRUTA_SIMPLES
+
+Conteúdo: Delimitador "'"; prefixo r, sem escapes ou interpolação.
+
+Expressão regular (expandida):
+
+```regex
+r'(?:[^'\r\n])*'
+```
+
+Autômato: inicial `q0`; estados {B,F,q0,qR}; finais {F}.
+
+| Origem | Entrada / condição | Destino / ação |
+| --- | --- | --- |
+| q0 | r | qR |
+| qR | ' | B |
+| B | ' | F |
+| B | Caractere diferente das aspas e de CR/LF | B |
+
+### STRING_BRUTA_DUPLA
+
+Conteúdo: Delimitador '"'; prefixo r, sem escapes ou interpolação.
+
+Expressão regular (expandida):
+
+```regex
+r"(?:[^"\r\n])*"
+```
+
+Autômato: inicial `q0`; estados {B,F,q0,qR}; finais {F}.
+
+| Origem | Entrada / condição | Destino / ação |
+| --- | --- | --- |
+| q0 | r | qR |
+| qR | " | B |
+| B | " | F |
+| B | Caractere diferente das aspas e de CR/LF | B |
+
+### STRING_BRUTA_MULTILINHA_SIMPLES
+
+Conteúdo: Delimitador "'''"; prefixo r, sem escapes ou interpolação.
+
+Expressão regular (expandida):
+
+```regex
+r'''(?:(?!''')[\s\S])*'''
+```
+
+Autômato: inicial `q0`; estados {B,F,Q1,Q2,a1,a2,q0,qR}; finais {F}.
+
+| Origem | Entrada / condição | Destino / ação |
+| --- | --- | --- |
+| q0 | r | qR |
+| qR | ' | a1 |
+| a1 | ' | a2 |
+| a2 | ' | B |
+| B | ' | Q1 |
+| Q1 | ' | Q2 |
+| Q2 | ' | F |
+| B,Q1,Q2 | Qualquer caractere diferente das aspas | B |
+
+### STRING_BRUTA_MULTILINHA_DUPLA
+
+Conteúdo: Delimitador '"""'; prefixo r, sem escapes ou interpolação.
+
+Expressão regular (expandida):
+
+```regex
+r"""(?:(?!""")[\s\S])*"""
+```
+
+Autômato: inicial `q0`; estados {B,F,Q1,Q2,a1,a2,q0,qR}; finais {F}.
+
+| Origem | Entrada / condição | Destino / ação |
+| --- | --- | --- |
+| q0 | r | qR |
+| qR | " | a1 |
+| a1 | " | a2 |
+| a2 | " | B |
+| B | " | Q1 |
+| Q1 | " | Q2 |
+| Q2 | " | F |
+| B,Q1,Q2 | Qualquer caractere diferente das aspas | B |
+
+### STRING_INTERPOLADA: expressão entre chaves
+
+Não existe regex clássica ou autômato finito para reconhecer a construção completa com profundidade arbitrária de expressões e strings aninhadas. A impossibilidade é do reconhecimento completo, não dos seus fragmentos regulares. Use os autômatos anteriores para texto e escapes e a máquina com pilha abaixo. Para cada forma não bruta, o delimitador d é uma ou três aspas simples ou duplas, já especificado na ficha correspondente.
+
+| Fragmento | Regex / conteúdo | Autômato finito |
+| --- | --- | --- |
+| ABERTURA | O delimitador literal d | Cadeia das aspas da ficha da string, até estado B. |
+| TEXTO | Repetição das unidades regulares da ficha, até delimitador ou ${ | Estados B,Q1,Q2 conforme forma; E e I retornam a B. |
+| INTERPOLACAO_INICIO | \$\{ | q0 --$--> q1 --{--> q2(F) |
+| INTERPOLACAO_FIM | \} | q0 --}--> q1(F), somente no contexto correto. |
+| FECHAMENTO | O delimitador literal d | Cadeia final da ficha da string, até F. |
+
+As regex expandidas de TEXTO, para cada forma, são as seguintes. O fragmento pode ser vazio; só emiti-lo se consumir pelo menos um caractere. Delimitadores e marcadores sempre avançam a entrada. O estado inicial de TEXTO é B; finais B e, para multilinha, Q1 e Q2. Não inclua F, pois F consome o fechamento.
+
+#### TEXTO de STRING_SIMPLES
+
+```regex
+(?:(?:[^'\\$\r\n]|\\(?:[nrbtv]|x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|u\{[0-9a-fA-F]{1,6}\}|[^nrbtvxu\r\n])|\$[A-Za-z_][A-Za-z0-9_]*))*
+```
+
+ABERTURA e FECHAMENTO têm regex `'`; seus autômatos são os caminhos de aspas da ficha STRING_SIMPLES.
+
+#### TEXTO de STRING_DUPLA
+
+```regex
+(?:(?:[^"\\$\r\n]|\\(?:[nrbtv]|x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|u\{[0-9a-fA-F]{1,6}\}|[^nrbtvxu\r\n])|\$[A-Za-z_][A-Za-z0-9_]*))*
+```
+
+ABERTURA e FECHAMENTO têm regex `"`; seus autômatos são os caminhos de aspas da ficha STRING_DUPLA.
+
+#### TEXTO de STRING_MULTILINHA_SIMPLES
+
+```regex
+(?:(?!''')(?:[^\\$]|\\(?:[nrbtv]|x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|u\{[0-9a-fA-F]{1,6}\}|[^nrbtvxu])|\$[A-Za-z_][A-Za-z0-9_]*))*
+```
+
+ABERTURA e FECHAMENTO têm regex `'''`; seus autômatos são os caminhos de aspas da ficha STRING_MULTILINHA_SIMPLES.
+
+#### TEXTO de STRING_MULTILINHA_DUPLA
+
+```regex
+(?:(?!""")(?:[^\\$]|\\(?:[nrbtv]|x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|u\{[0-9a-fA-F]{1,6}\}|[^nrbtvxu])|\$[A-Za-z_][A-Za-z0-9_]*))*
+```
+
+ABERTURA e FECHAMENTO têm regex `"""`; seus autômatos são os caminhos de aspas da ficha STRING_MULTILINHA_DUPLA.
+
+| Estado / contexto | Entrada | Ação e destino |
+| --- | --- | --- |
+| q0 | Abertura não bruta d | Guardar d; entrar em TEXTO. |
+| TEXTO | Unidade regular da ficha | Consumir; permanecer em TEXTO. |
+| TEXTO | ${ | Empilhar contexto da string e chave da interpolação; entrar em EXPRESSAO. |
+| EXPRESSAO | { fora de comentário/string | Empilhar chave comum; emitir delimitador. |
+| EXPRESSAO | } fechando chave comum | Desempilhar; continuar EXPRESSAO. |
+| EXPRESSAO | } fechando interpolação | Desempilhar contexto; voltar a TEXTO da string correta. |
+| EXPRESSAO | Abertura de string/comentário | Usar sua máquina; chaves em seu texto não contam. |
+| EXPRESSAO | Outro token | Usar a ficha correspondente. |
+| TEXTO | Fechamento d | Final F; retornar ao contexto anterior se houver. |
+| TEXTO ou EXPRESSAO | EOF sem fechamento | ERRO_LEXICO. |
+
+Estados de controle: q0, TEXTO, EXPRESSAO, F, ERRO; inicial q0, final F. A pilha é ilimitada no modelo teórico. A expressão entre chaves também precisa de análise sintática. Exemplo: `"valor: ${f({'x': 1})}"`. Um contador simples sem distinguir strings/comentários não é suficiente. Strings brutas nunca entram nessa máquina de interpolação.
+
+## Símbolos individuais
+
+Cada linha especifica uma regex literal e todas as transições do autômato. Inicial q0; estados q0 até qn; único final qn, com n igual ao comprimento do lexema. A união dos autômatos pode compartilhar prefixos em um trie. Estados finais intermediários são guardados para a regra do maior lexema. `:` pertence a uma única entrada; seu papel gramatical depende do parser.
+
+| Classe | Lexema | Regex exata | Autômato |
 | --- | --- | --- | --- |
-| Aritmetico | `+` | `\+` | `q0 -+-> q1 (F)` |
-| Aritmetico | `-` | `-` | `q0 ---> q1 (F)` |
-| Aritmetico | `*` | `\*` | `q0 -*-> q1 (F)` |
-| Aritmetico | `/` | `/` | `q0 -/-> q1 (F)` |
-| Aritmetico | `~/` | `\~/` | `q0 -~-> q1; q1 -/-> q2 (F)` |
-| Aritmetico | `%` | `%` | `q0 -%-> q1 (F)` |
-| Aritmetico | `++` | `\+\+` | `q0 -+-> q1; q1 -+-> q2 (F)` |
-| Aritmetico | `--` | `--` | `q0 ---> q1; q1 ---> q2 (F)` |
-| Comparacao | `==` | `==` | `q0 -=-> q1; q1 -=-> q2 (F)` |
-| Comparacao | `!=` | `!=` | `q0 -!-> q1; q1 -=-> q2 (F)` |
-| Comparacao | `<` | `<` | `q0 -<-> q1 (F)` |
-| Comparacao | `>` | `>` | `q0 ->-> q1 (F)` |
-| Comparacao | `<=` | `<=` | `q0 -<-> q1; q1 -=-> q2 (F)` |
-| Comparacao | `>=` | `>=` | `q0 ->-> q1; q1 -=-> q2 (F)` |
-| Logico | `!` | `!` | `q0 -!-> q1 (F)` |
-| Logico | `&&` | `\&\&` | `q0 -&-> q1; q1 -&-> q2 (F)` |
-| Logico | `\|\|` | `\\|\\|` | `q0 -\|-> q1; q1 -\|-> q2 (F)` |
-| Bits | `~` | `\~` | `q0 -~-> q1 (F)` |
-| Bits | `&` | `\&` | `q0 -&-> q1 (F)` |
-| Bits | `\|` | `\\|` | `q0 -\|-> q1 (F)` |
-| Bits | `^` | `\^` | `q0 -^-> q1 (F)` |
-| Bits | `<<` | `<<` | `q0 -<-> q1; q1 -<-> q2 (F)` |
-| Bits | `>>` | `>>` | `q0 ->-> q1; q1 ->-> q2 (F)` |
-| Bits | `>>>` | `>>>` | `q0 ->-> q1; q1 ->-> q2; q2 ->-> q3 (F)` |
-| Atribuicao | `=` | `=` | `q0 -=-> q1 (F)` |
-| Atribuicao | `+=` | `\+=` | `q0 -+-> q1; q1 -=-> q2 (F)` |
-| Atribuicao | `-=` | `-=` | `q0 ---> q1; q1 -=-> q2 (F)` |
-| Atribuicao | `*=` | `\*=` | `q0 -*-> q1; q1 -=-> q2 (F)` |
-| Atribuicao | `/=` | `/=` | `q0 -/-> q1; q1 -=-> q2 (F)` |
-| Atribuicao | `~/=` | `\~/=` | `q0 -~-> q1; q1 -/-> q2; q2 -=-> q3 (F)` |
-| Atribuicao | `%=` | `%=` | `q0 -%-> q1; q1 -=-> q2 (F)` |
-| Atribuicao | `&=` | `\&=` | `q0 -&-> q1; q1 -=-> q2 (F)` |
-| Atribuicao | `\|=` | `\\|=` | `q0 -\|-> q1; q1 -=-> q2 (F)` |
-| Atribuicao | `^=` | `\^=` | `q0 -^-> q1; q1 -=-> q2 (F)` |
-| Atribuicao | `<<=` | `<<=` | `q0 -<-> q1; q1 -<-> q2; q2 -=-> q3 (F)` |
-| Atribuicao | `>>=` | `>>=` | `q0 ->-> q1; q1 ->-> q2; q2 -=-> q3 (F)` |
-| Atribuicao | `>>>=` | `>>>=` | `q0 ->-> q1; q1 ->-> q2; q2 ->-> q3; q3 -=-> q4 (F)` |
-| Atribuicao | `??=` | `\?\?=` | `q0 -?-> q1; q1 -?-> q2; q2 -=-> q3 (F)` |
-| Acesso e nulidade | `?` | `\?` | `q0 -?-> q1 (F)` |
-| Acesso e nulidade | `:` | `:` | `q0 -:-> q1 (F)` |
-| Acesso e nulidade | `??` | `\?\?` | `q0 -?-> q1; q1 -?-> q2 (F)` |
-| Acesso e nulidade | `?.` | `\?\.` | `q0 -?-> q1; q1 -.-> q2 (F)` |
-| Acesso e nulidade | `.` | `\.` | `q0 -.-> q1 (F)` |
-| Acesso e nulidade | `..` | `\.\.` | `q0 -.-> q1; q1 -.-> q2 (F)` |
-| Acesso e nulidade | `?..` | `\?\.\.` | `q0 -?-> q1; q1 -.-> q2; q2 -.-> q3 (F)` |
-| Expansao | `...` | `\.\.\.` | `q0 -.-> q1; q1 -.-> q2; q2 -.-> q3 (F)` |
-| Expansao | `...?` | `\.\.\.\?` | `q0 -.-> q1; q1 -.-> q2; q2 -.-> q3; q3 -?-> q4 (F)` |
-| Outro | `=>` | `=>` | `q0 -=-> q1; q1 ->-> q2 (F)` |
-| Outro | `@` | `@` | `q0 -@-> q1 (F)` |
-| Outro | `#` | `#` | `q0 -#-> q1 (F)` |
-| Delimitador | `(` | `\(` | `q0 -(-> q1 (F)` |
-| Delimitador | `)` | `\)` | `q0 -)-> q1 (F)` |
-| Delimitador | `[` | `\[` | `q0 -[-> q1 (F)` |
-| Delimitador | `]` | `\]` | `q0 -]-> q1 (F)` |
-| Delimitador | `{` | `\{` | `q0 -{-> q1 (F)` |
-| Delimitador | `}` | `\}` | `q0 -}-> q1 (F)` |
-| Delimitador | `,` | `,` | `q0 -,-> q1 (F)` |
-| Delimitador | `;` | `;` | `q0 -;-> q1 (F)` |
+| Aritmético | `+` | `\+` | `q0 --+--> q1 (F)` |
+| Aritmético | `-` | `\-` | `q0 -----> q1 (F)` |
+| Aritmético | `*` | `\*` | `q0 --*--> q1 (F)` |
+| Aritmético | `/` | `/` | `q0 --/--> q1 (F)` |
+| Aritmético | `~/` | `\~/` | `q0 --~--> q1; q1 --/--> q2 (F)` |
+| Aritmético | `%` | `%` | `q0 --%--> q1 (F)` |
+| Aritmético | `++` | `\+\+` | `q0 --+--> q1; q1 --+--> q2 (F)` |
+| Aritmético | `--` | `\-\-` | `q0 -----> q1; q1 -----> q2 (F)` |
+| Comparação | `==` | `==` | `q0 --=--> q1; q1 --=--> q2 (F)` |
+| Comparação | `!=` | `!=` | `q0 --!--> q1; q1 --=--> q2 (F)` |
+| Comparação | `<` | `<` | `q0 --<--> q1 (F)` |
+| Comparação | `>` | `>` | `q0 -->--> q1 (F)` |
+| Comparação | `<=` | `<=` | `q0 --<--> q1; q1 --=--> q2 (F)` |
+| Comparação | `>=` | `>=` | `q0 -->--> q1; q1 --=--> q2 (F)` |
+| Lógico | `!` | `!` | `q0 --!--> q1 (F)` |
+| Lógico | `&&` | `\&\&` | `q0 --&--> q1; q1 --&--> q2 (F)` |
+| Lógico | `\|\|` | `\\|\\|` | `q0 --\|--> q1; q1 --\|--> q2 (F)` |
+| Bits | `~` | `\~` | `q0 --~--> q1 (F)` |
+| Bits | `&` | `\&` | `q0 --&--> q1 (F)` |
+| Bits | `\|` | `\\|` | `q0 --\|--> q1 (F)` |
+| Bits | `^` | `\^` | `q0 --^--> q1 (F)` |
+| Bits | `<<` | `<<` | `q0 --<--> q1; q1 --<--> q2 (F)` |
+| Bits | `>>` | `>>` | `q0 -->--> q1; q1 -->--> q2 (F)` |
+| Bits | `>>>` | `>>>` | `q0 -->--> q1; q1 -->--> q2; q2 -->--> q3 (F)` |
+| Atribuição | `=` | `=` | `q0 --=--> q1 (F)` |
+| Atribuição | `+=` | `\+=` | `q0 --+--> q1; q1 --=--> q2 (F)` |
+| Atribuição | `-=` | `\-=` | `q0 -----> q1; q1 --=--> q2 (F)` |
+| Atribuição | `*=` | `\*=` | `q0 --*--> q1; q1 --=--> q2 (F)` |
+| Atribuição | `/=` | `/=` | `q0 --/--> q1; q1 --=--> q2 (F)` |
+| Atribuição | `~/=` | `\~/=` | `q0 --~--> q1; q1 --/--> q2; q2 --=--> q3 (F)` |
+| Atribuição | `%=` | `%=` | `q0 --%--> q1; q1 --=--> q2 (F)` |
+| Atribuição | `&=` | `\&=` | `q0 --&--> q1; q1 --=--> q2 (F)` |
+| Atribuição | `\|=` | `\\|=` | `q0 --\|--> q1; q1 --=--> q2 (F)` |
+| Atribuição | `^=` | `\^=` | `q0 --^--> q1; q1 --=--> q2 (F)` |
+| Atribuição | `<<=` | `<<=` | `q0 --<--> q1; q1 --<--> q2; q2 --=--> q3 (F)` |
+| Atribuição | `>>=` | `>>=` | `q0 -->--> q1; q1 -->--> q2; q2 --=--> q3 (F)` |
+| Atribuição | `>>>=` | `>>>=` | `q0 -->--> q1; q1 -->--> q2; q2 -->--> q3; q3 --=--> q4 (F)` |
+| Atribuição | `??=` | `\?\?=` | `q0 --?--> q1; q1 --?--> q2; q2 --=--> q3 (F)` |
+| Acesso e nulidade | `?` | `\?` | `q0 --?--> q1 (F)` |
+| Acesso e nulidade | `:` | `:` | `q0 --:--> q1 (F)` |
+| Acesso e nulidade | `??` | `\?\?` | `q0 --?--> q1; q1 --?--> q2 (F)` |
+| Acesso e nulidade | `?.` | `\?\.` | `q0 --?--> q1; q1 --.--> q2 (F)` |
+| Acesso e nulidade | `.` | `\.` | `q0 --.--> q1 (F)` |
+| Acesso e nulidade | `..` | `\.\.` | `q0 --.--> q1; q1 --.--> q2 (F)` |
+| Acesso e nulidade | `?..` | `\?\.\.` | `q0 --?--> q1; q1 --.--> q2; q2 --.--> q3 (F)` |
+| Expansão | `...` | `\.\.\.` | `q0 --.--> q1; q1 --.--> q2; q2 --.--> q3 (F)` |
+| Expansão | `...?` | `\.\.\.\?` | `q0 --.--> q1; q1 --.--> q2; q2 --.--> q3; q3 --?--> q4 (F)` |
+| Outros | `=>` | `=>` | `q0 --=--> q1; q1 -->--> q2 (F)` |
+| Outros | `@` | `@` | `q0 --@--> q1 (F)` |
+| Outros | `#` | `\#` | `q0 --#--> q1 (F)` |
+| Delimitador | `(` | `\(` | `q0 --(--> q1 (F)` |
+| Delimitador | `)` | `\)` | `q0 --)--> q1 (F)` |
+| Delimitador | `[` | `\[` | `q0 --[--> q1 (F)` |
+| Delimitador | `]` | `\]` | `q0 --]--> q1 (F)` |
+| Delimitador | `{` | `\{` | `q0 --{--> q1 (F)` |
+| Delimitador | `}` | `\}` | `q0 --}--> q1 (F)` |
+| Delimitador | `,` | `,` | `q0 --,--> q1 (F)` |
+| Delimitador | `;` | `;` | `q0 --;--> q1 (F)` |
 
-O lexer escolhe a maior correspondencia: `>>>=` antes de `>>>`, `>>` ou `>`; `...?` antes de `...` e `..`. `as` e `is` estao nas palavras; `is!` e a sequencia `is` + `!`. `?[]`, `[]` e `()` sao sequencias de simbolos.
+`as` e `is` são palavras; `is!` pode ser `is` seguido de `!`. `[]`, `()`, `?[]`, `async*` e `sync*` são sequências de tokens. `>` em tipos genéricos requer coordenação com o parser, pois `>>` e `>>>` também são operadores. `!` pode negar booleanos ou afirmar não nulidade; `?` pode marcar tipo anulável, condição, padrão ou elemento de coleção. O lexema permanece igual. A semântica e a precedência são do parser.
 
-## Classes que precisam de estados ou memoria adicionais
+## Espaços, comentários e cabeçalhos
 
-| Classe | Inicio / regex parcial | Estados ou memoria | Por que regex classica completa nao basta |
-| --- | --- | --- | --- |
-| Comentario de bloco | ` /\* ` (sem espacos) | Apos `/*`, contador=1; outro `/*` incrementa; `*/` decrementa; zero aceita. | Aninhamento arbitrario requer contar profundidade. |
-| String interpolada | `$[A-Za-z_$][A-Za-z0-9_$]*` para variavel simples; `${` abre expressao | Estado texto, estado expressao e pilha de chaves; `}` fecha a interpolacao correspondente. | Expressoes podem conter chaves aninhadas. |
-| String multilinha | `'''` ou `"""` abre e fecha | Estado de corpo e estados para uma ou duas aspas finais; tres aceitam. | Sem interpolacao e regular; com interpolacao, exige a pilha acima. |
-| Palavra contextual | Regex do identificador | Lexer entrega texto completo; parser usa posicao sintatica. | O papel nao e propriedade do lexema isolado. |
-| EOF e erro | Sem regex consumidora | EOF: entrada esgotada; erro: transicao ausente ou fechamento faltante. | Nao sao lexemas validos. |
+### ESPACO
 
-Strings comuns com escapes exigem validar quais sequencias apos `\` sao permitidas. Comentarios `///` e `/**...*/` podem ser preservados como documentacao. Todo erro deve informar linha e coluna.
+Conteúdo: Espaço ASCII, tabulação, CR e LF; descartados com atualização de posição.
 
-## Fontes
+Expressão regular (expandida):
 
-- [Especificacao da linguagem Dart](https://spec.dart.dev/DartLangSpecDraft.pdf), regras lexicas.
-- [Palavras-chave](https://dart.dev/language/keywords).
+```regex
+[ \t\r\n]+
+```
+
+Autômato: inicial `q0`; estados {q0,q1}; finais {q1}.
+
+| Origem | Entrada / condição | Destino / ação |
+| --- | --- | --- |
+| q0 | Espaço, TAB, CR ou LF | q1 |
+| q1 | Espaço, TAB, CR ou LF | q1 |
+
+### COMENTARIO_LINHA
+
+Conteúdo: // até antes de CR/LF ou EOF; inclui /// de documentação.
+
+Expressão regular (expandida):
+
+```regex
+//[^\r\n]*
+```
+
+Autômato: inicial `q0`; estados {q0,q1,q2}; finais {q2}.
+
+| Origem | Entrada / condição | Destino / ação |
+| --- | --- | --- |
+| q0 | / | q1 |
+| q1 | / | q2 |
+| q2 | Qualquer caractere exceto CR/LF | q2 |
+
+### COMENTARIO_BLOCO
+
+Conteúdo: /* ... */, inclusive documentação /** ... */ e aninhamento.
+
+Expressão regular clássica completa: não se aplica; justificativa e algoritmo abaixo.
+
+Autômato: inicial `q0`; estados {q0,q1,C,S,A,F}, com contador n; finais {F}.
+
+| Origem | Entrada / condição | Destino / ação |
+| --- | --- | --- |
+| q0 | / | q1 |
+| q1 | * | C; n=1 |
+| C | / | S |
+| C | * | A |
+| C | Outro | C |
+| S | * | C; incrementar n |
+| S | / | S |
+| S | Outro | C |
+| A | / | Decrementar n; F se zero, senão C |
+| A | * | A |
+| A | Outro | C |
+| C,S,A | EOF | Erro: comentário não terminado |
+
+Justificativa: aberturas e fechamentos podem estar aninhados em profundidade arbitrária. Um autômato finito não armazena essa profundidade; a tabela é uma máquina com contador (equivalente ao uso de uma pilha de um símbolo). Uma regex para profundidade limitada não descreve todos os comentários Dart. Aspas dentro de comentários são texto comum.
+
+### SCRIPT_TAG
+
+Conteúdo: Linha inicial #! com quebra final; apenas no início, depois de BOM opcional.
+
+Expressão regular (expandida):
+
+```regex
+\#![^\r\n]*(?:\r\n|\r|\n)
+```
+
+Autômato: inicial `q0`; estados {q0,q1,q2,qR,F}; finais {qR,F}.
+
+| Origem | Entrada / condição | Destino / ação |
+| --- | --- | --- |
+| q0 | # | q1 |
+| q1 | ! | q2 |
+| q2 | Exceto CR/LF | q2 |
+| q2 | CR | qR |
+| q2 | LF | F |
+| qR | LF | F |
+
+### BOM
+
+Conteúdo: Marca de ordem de bytes U+FEFF apenas no início; não é identificador ou espaço geral.
+
+Expressão regular (expandida):
+
+```regex
+\uFEFF
+```
+
+Autômato: inicial `q0`; estados {q0,F}; finais {F}.
+
+| Origem | Entrada / condição | Destino / ação |
+| --- | --- | --- |
+| q0 | U+FEFF | F |
+
+## EOF e erros
+
+EOF é uma condição do leitor; não consome caracteres e não deve usar uma regex vazia que provoque laço infinito. Autômato de controle: LEITURA --entrada esgotada, sem contexto aberto--> EOF_FINAL. Se houver string, comentário ou interpolação pendente: LEITURA --EOF--> ERRO. O inicial é LEITURA e os terminais são EOF_FINAL e ERRO.
+
+ERRO_LEXICO não possui linguagem de lexemas válidos. Para cada ficha, uma transição não definida ou entrada encerrada em estado obrigatório não final resulta em rejeição; o lexer usa a posição para diagnosticar e aplicar a recuperação escolhida. Distinguir fim de um token válido de uma sequência malformada, como prefixo hexadecimal vazio. Tipos, precedência, validade de expressões e faixas numéricas não são decididos por regex.
+
+## Exemplo de identificação
+
+```dart
+final int total = 1_000;
+if (total >= 10) print('valor: $total');
+```
+
+`final` e `if`: palavras reservadas; `int`, `total` e `print`: identificadores; `=` e `>=`: operadores; `1_000` e `10`: inteiros decimais; `(`, `)` e `;`: delimitadores; `'valor: $total'`: STRING_SIMPLES com interpolação simples. Espaços e quebras são descartados. Ao final, emitir EOF.
+
+## Referências e reprodução
+
+- [Palavras-chave e suas categorias](https://dart.dev/language/keywords).
+- [Tipos, números, separadores e strings](https://dart.dev/language/built-in-types).
 - [Operadores](https://dart.dev/language/operators).
-- [Tipos e literais](https://dart.dev/language/built-in-types).
-- [Comentarios](https://dart.dev/language/comments).
+- [Especificação da linguagem](https://spec.dart.dev/DartLangSpecDraft.pdf).
+- [Gramática de referência do SDK](https://github.com/dart-lang/sdk/blob/main/tools/spec_parser/Dart.g): referência auxiliar para escapes, fragmentos de strings e comentários; main contém também propostas futuras.
+
+Para reproduzir os arquivos com a mesma fonte: `python scripts/gerar_documentacao.py`. O gerador valida as regex, as colunas das tabelas e a estrutura XML do Word antes de gravar os dois documentos.
