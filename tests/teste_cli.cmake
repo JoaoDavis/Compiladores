@@ -24,3 +24,20 @@ if(NOT status EQUAL 0 OR NOT saida MATCHES "CARACTERE_INVALIDO"
    OR NOT saida MATCHES "Resultado: sintaxe invalida")
     message(FATAL_ERROR "CLI nao preservou o erro lexico: ${saida}")
 endif()
+
+file(WRITE "${entrada}"
+    "import 'a.dart' as a show Item; class C<T> { final int x; const C(this.x); } void main() { Map<String, List<int>> x = {}; var y = a >> b; }")
+execute_process(COMMAND "${PROGRAMA}" "${entrada}"
+    RESULT_VARIABLE status OUTPUT_VARIABLE saida)
+if(NOT status EQUAL 0 OR NOT saida MATCHES "Nenhum erro sintatico"
+   OR NOT saida MATCHES "Resultado: sintaxe valida")
+    message(FATAL_ERROR "CLI nao aceitou construcoes Dart validas: ${saida}")
+endif()
+
+file(WRITE "${entrada}" "void main() { var x = ; print(1); }")
+execute_process(COMMAND "${PROGRAMA}" "${entrada}"
+    RESULT_VARIABLE status OUTPUT_VARIABLE saida)
+if(NOT status EQUAL 0 OR NOT saida MATCHES "Expressao esperada"
+   OR NOT saida MATCHES "Resultado: sintaxe invalida")
+    message(FATAL_ERROR "CLI nao recuperou o erro na expressao: ${saida}")
+endif()

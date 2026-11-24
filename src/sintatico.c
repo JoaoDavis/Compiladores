@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <setjmp.h>
 
 typedef struct {
     const unsigned char *entrada;
@@ -10,22 +11,36 @@ typedef struct {
     const ResultadoLexico *lexico;
     ResultadoSintatico *resultado;
     size_t posicao;
-    int sem_memoria;
+    unsigned gt_pendente;
+    int igual_pendente;
+    Token gt_virtual;
+    unsigned profundidade;
+    int tipo_em_expressao;
+    jmp_buf falha_alocacao;
+    NoSintatico **alocados;
+    size_t quantidade_alocados, capacidade_alocados;
 } Parser;
 
 static const Token *atual(const Parser *p) {
-    return &p->lexico->tokens[p->posicao];
+    return p->gt_pendente || p->igual_pendente ?
+           &p->gt_virtual : &p->lexico->tokens[p->posicao];
 }
 
-static int lexema_igual(const Parser *p, const Token *t, const char *texto) {
-    size_t n = strlen(texto);
-    return p->entrada && t->tamanho == n && t->inicio <= p->tamanho &&
+static int igual_token(const Parser *p, const Token *t, const char *s) {
+    size_t n = strlen(s);
+    return t->tamanho == n && t->inicio <= p->tamanho &&
            n <= p->tamanho - t->inicio &&
-           memcmp(p->entrada + t->inicio, texto, n) == 0;
+           memcmp(p->entrada + t->inicio, s, n) == 0;
 }
 
-static int aceita(const Parser *p, const char *texto) {
-    return lexema_igual(p, atual(p), texto);
+static int aceita(const Parser *p, const char *s) {
+    return igual_token(p, atual(p), s);
+}
+
+static int proximo(const Parser *p, const char *s) {
+    if (p->gt_pendente || p->igual_pendente ||
+        p->posicao + 1 >= p->lexico->quantidade_tokens) return 0;
+    return igual_token(p, &p->lexico->tokens[p->posicao + 1], s);
 }
 
 static int fim(const Parser *p) {
@@ -33,24 +48,41 @@ static int fim(const Parser *p) {
 }
 
 static int nome(const Parser *p) {
-    return strcmp(atual(p)->tipo, "IDENTIFICADOR") == 0;
+    const Token *t = atual(p);
+    static const char *const fixas[] = {
+        "assert", "break", "case", "catch", "class", "const", "continue",
+        "default", "do", "else", "enum", "extends", "final", "finally",
+        "for", "if", "in", "is", "new", "rethrow", "return", "super",
+        "switch", "this", "throw", "try", "var", "void", "while", "with",
+        "await", "yield", NULL
+    };
+    size_t i;
+    if (strcmp(t->tipo, "IDENTIFICADOR") == 0) return 1;
+    if (strcmp(t->tipo, "PALAVRA_RESERVADA") != 0) return 0;
+    for (i = 0; fixas[i]; ++i)
+        if (aceita(p, fixas[i])) return 0;
+    return 1;
 }
 
 static const Token *consumir(Parser *p) {
     const Token *t = atual(p);
-    if (!fim(p)) ++p->posicao;
+    if (p->gt_pendente) {
+        --p->gt_pendente;
+        if (p->gt_pendente || p->igual_pendente) {
+            ++p->gt_virtual.inicio;
+            if (!p->gt_pendente) p->gt_virtual.tipo = "OPERADOR";
+        } else ++p->posicao;
+    } else if (p->igual_pendente) {
+        p->igual_pendente = 0;
+        ++p->posicao;
+    } else if (!fim(p)) ++p->posicao;
     return t;
 }
 
-static NoSintatico *novo_no(Parser *p, TipoNoSintatico tipo,
-                           size_t inicio, size_t fim_no, size_t linha) {
-    NoSintatico *no = calloc(1, sizeof(*no));
-    if (!no) { p->sem_memoria = 1; return NULL; }
-    no->tipo = tipo;
-    no->inicio = inicio;
-    no->fim = fim_no;
-    no->linha = linha;
-    return no;
+static int tomar(Parser *p, const char *s) {
+    if (!aceita(p, s)) return 0;
+    consumir(p);
+    return 1;
 }
 
 static void liberar_no(NoSintatico *no) {
@@ -61,154 +93,1591 @@ static void liberar_no(NoSintatico *no) {
     free(no);
 }
 
-static void filho(Parser *p, NoSintatico *pai, NoSintatico *crianca) {
-    NoSintatico **novos;
-    if (!crianca || !pai) { liberar_no(crianca); return; }
-    if (pai->quantidade_filhos == (size_t)-1 / sizeof(*novos)) {
-        p->sem_memoria = 1;
-        liberar_no(crianca);
-        return;
+static void liberar_rastreado(Parser *p, NoSintatico *no) {
+    size_t i;
+    if (!no) return;
+    for (i = 0; i < no->quantidade_filhos; ++i)
+        liberar_rastreado(p, no->filhos[i]);
+    for (i = 0; i < p->quantidade_alocados; ++i)
+        if (p->alocados[i] == no) { p->alocados[i] = NULL; break; }
+    free(no->filhos);
+    free(no);
+}
+
+static NoSintatico *novo(Parser *p, TipoNoSintatico tipo) {
+    const Token *t = atual(p);
+    NoSintatico *no = calloc(1, sizeof(*no));
+    if (!no) longjmp(p->falha_alocacao, 1);
+    if (p->quantidade_alocados == p->capacidade_alocados) {
+        size_t capacidade = p->capacidade_alocados ?
+            p->capacidade_alocados * 2 : 32;
+        NoSintatico **v;
+        if (capacidade < p->capacidade_alocados ||
+            capacidade > (size_t)-1 / sizeof(*v)) {
+            free(no);
+            longjmp(p->falha_alocacao, 1);
+        }
+        v = realloc(p->alocados, capacidade * sizeof(*v));
+        if (!v) { free(no); longjmp(p->falha_alocacao, 1); }
+        p->alocados = v;
+        p->capacidade_alocados = capacidade;
     }
-    novos = realloc(pai->filhos, (pai->quantidade_filhos + 1) * sizeof(*novos));
-    if (!novos) { p->sem_memoria = 1; liberar_no(crianca); return; }
-    pai->filhos = novos;
+    p->alocados[p->quantidade_alocados++] = no;
+    no->tipo = tipo;
+    no->inicio = t->inicio;
+    no->fim = t->inicio;
+    no->linha = t->linha;
+    return no;
+}
+
+static size_t pos_fim(const Parser *p) {
+    if (p->gt_pendente || p->igual_pendente) return p->gt_virtual.inicio;
+    if (p->posicao) {
+        const Token *t = &p->lexico->tokens[p->posicao - 1];
+        return t->inicio + t->tamanho;
+    }
+    return 0;
+}
+
+static void encerrar(Parser *p, NoSintatico *no) {
+    if (no) no->fim = pos_fim(p);
+}
+
+static void filho(Parser *p, NoSintatico *pai, NoSintatico *crianca) {
+    NoSintatico **v;
+    if (!crianca) return;
+    if (!pai) longjmp(p->falha_alocacao, 1);
+    if (pai->quantidade_filhos >= (size_t)-1 / sizeof(*v)) {
+        longjmp(p->falha_alocacao, 1);
+    }
+    v = realloc(pai->filhos, (pai->quantidade_filhos + 1) * sizeof(*v));
+    if (!v) longjmp(p->falha_alocacao, 1);
+    pai->filhos = v;
     pai->filhos[pai->quantidade_filhos++] = crianca;
     if (crianca->recuperado) pai->recuperado = 1;
 }
 
-static void erro(Parser *p, const char *esperado, const char *mensagem) {
-    ErroSintatico *novos;
+static void erro_em(Parser *p, const Token *t,
+                    const char *esperado, const char *mensagem) {
+    ErroSintatico *v;
     ResultadoSintatico *r = p->resultado;
-    const Token *t = atual(p);
-    if (r->quantidade_erros == (size_t)-1 / sizeof(*novos)) {
-        p->sem_memoria = 1;
-        return;
+    if (r->quantidade_erros >= (size_t)-1 / sizeof(*v)) {
+        longjmp(p->falha_alocacao, 1);
     }
-    novos = realloc(r->erros, (r->quantidade_erros + 1) * sizeof(*novos));
-    if (!novos) { p->sem_memoria = 1; return; }
-    r->erros = novos;
-    r->erros[r->quantidade_erros++] = (ErroSintatico){
-        t->inicio, t->tamanho, t->linha, esperado, mensagem
-    };
+    v = realloc(r->erros, (r->quantidade_erros + 1) * sizeof(*v));
+    if (!v) longjmp(p->falha_alocacao, 1);
+    r->erros = v;
+    r->erros[r->quantidade_erros++] =
+        (ErroSintatico){t->inicio, t->tamanho, t->linha, esperado, mensagem};
     r->valido = 0;
 }
 
-static int exigir(Parser *p, const char *texto, NoSintatico *no) {
-    if (aceita(p, texto)) { consumir(p); return 1; }
-    erro(p, texto, "Token esperado ausente");
+static void erro(Parser *p, const char *esperado, const char *mensagem) {
+    erro_em(p, atual(p), esperado, mensagem);
+}
+
+static int exigir(Parser *p, const char *s, NoSintatico *no) {
+    if (tomar(p, s)) return 1;
+    erro(p, s, "Token esperado ausente");
     if (no) no->recuperado = 1;
     return 0;
 }
 
-static NoSintatico *no_token(Parser *p, TipoNoSintatico tipo) {
-    const Token *t = consumir(p);
-    return novo_no(p, tipo, t->inicio, t->inicio + t->tamanho, t->linha);
+static NoSintatico *folha(Parser *p, TipoNoSintatico tipo) {
+    NoSintatico *no = novo(p, tipo);
+    if (!fim(p)) consumir(p);
+    encerrar(p, no);
+    return no;
 }
 
-static NoSintatico *bloco(Parser *p) {
-    const Token *abertura = atual(p);
-    NoSintatico *no = novo_no(p, NO_BLOCO, abertura->inicio,
-                             abertura->inicio, abertura->linha);
-    if (!no) return NULL;
-    if (!exigir(p, "{", no)) return no;
-    while (!fim(p) && !aceita(p, "}") && !p->sem_memoria) {
-        size_t antes = p->posicao;
-        if (aceita(p, "{")) {
-            filho(p, no, bloco(p));
-        } else if (aceita(p, "return")) {
-            const Token *inicio = consumir(p);
-            NoSintatico *retorno = novo_no(p, NO_RETORNO, inicio->inicio,
-                                            inicio->inicio + inicio->tamanho,
-                                            inicio->linha);
-            if (aceita(p, ";")) {
-                const Token *ponto = consumir(p);
-                if (retorno) retorno->fim = ponto->inicio + ponto->tamanho;
-            } else {
-                erro(p, ";", "Esta etapa aceita apenas retorno sem expressao");
-                if (retorno) retorno->recuperado = 1;
-                while (!fim(p) && !aceita(p, ";") && !aceita(p, "}")) consumir(p);
-                if (aceita(p, ";")) consumir(p);
+static int entrar(Parser *p) {
+    if (++p->profundidade <= 512) return 1;
+    --p->profundidade;
+    erro(p, "estrutura menos aninhada", "Limite de aninhamento excedido");
+    return 0;
+}
+
+static NoSintatico *expressao(Parser *p, int min_prec);
+static NoSintatico *tipo(Parser *p);
+static NoSintatico *padrao(Parser *p);
+static NoSintatico *parametros(Parser *p);
+static int possivel_tipo(Parser *p);
+static int argumentos_tipo_em_seletor(Parser *p);
+static NoSintatico *comando(Parser *p);
+static NoSintatico *declaracao(Parser *p, int membro);
+static NoSintatico *cabecalho_for(Parser *p, NoSintatico *no);
+
+static int fecha_parenteses_seguido_de_corpo(Parser *p) {
+    size_t i;
+    unsigned nivel = 0;
+    if (!aceita(p, "(")) return 0;
+    for (i = p->posicao; i < p->lexico->quantidade_tokens; ++i) {
+        const Token *t = &p->lexico->tokens[i];
+        if (igual_token(p, t, "(")) ++nivel;
+        else if (igual_token(p, t, ")")) {
+            if (--nivel == 0) {
+                if (i + 1 >= p->lexico->quantidade_tokens) return 0;
+                t = &p->lexico->tokens[i + 1];
+                return igual_token(p, t, "=>") || igual_token(p, t, "{") ||
+                       igual_token(p, t, "async") || igual_token(p, t, "sync");
             }
-            filho(p, no, retorno);
-        } else if (aceita(p, ";")) {
-            consumir(p);
-        } else {
-            erro(p, "comando suportado", "Comando ainda nao implementado");
-            no->recuperado = 1;
-            while (!fim(p) && !aceita(p, ";") && !aceita(p, "}")) consumir(p);
-            if (aceita(p, ";")) consumir(p);
         }
-        if (p->posicao == antes && !fim(p)) consumir(p);
     }
-    if (aceita(p, "}")) {
-        const Token *fechamento = consumir(p);
-        no->fim = fechamento->inicio + fechamento->tamanho;
+    return 0;
+}
+
+static int parece_funcao_local(Parser *p) {
+    size_t i;
+    unsigned nivel = 0;
+    for (i = p->posicao; i < p->lexico->quantidade_tokens; ++i) {
+        const Token *t = &p->lexico->tokens[i];
+        if (igual_token(p, t, ";") || igual_token(p, t, "=")) return 0;
+        if (igual_token(p, t, "(")) { ++nivel; break; }
+        if (igual_token(p, t, "{") || igual_token(p, t, "}")) return 0;
+    }
+    if (!nivel) return 0;
+    for (++i; i < p->lexico->quantidade_tokens; ++i) {
+        const Token *t = &p->lexico->tokens[i];
+        if (igual_token(p, t, "(")) ++nivel;
+        else if (igual_token(p, t, ")") && --nivel == 0) {
+            if (i + 1 >= p->lexico->quantidade_tokens) return 0;
+            t = &p->lexico->tokens[i + 1];
+            return igual_token(p, t, "=>") || igual_token(p, t, "{") ||
+                   igual_token(p, t, "async") || igual_token(p, t, "sync");
+        }
+    }
+    return 0;
+}
+
+static int parece_tipo_registro(Parser *p) {
+    size_t i;
+    unsigned nivel = 0;
+    if (!aceita(p, "(")) return 0;
+    for (i = p->posicao; i < p->lexico->quantidade_tokens; ++i) {
+        const Token *t = &p->lexico->tokens[i];
+        if (igual_token(p, t, "(")) ++nivel;
+        else if (igual_token(p, t, ")") && --nivel == 0) {
+            if (i + 1 < p->lexico->quantidade_tokens &&
+                igual_token(p, &p->lexico->tokens[i + 1], "?")) ++i;
+            return i + 1 < p->lexico->quantidade_tokens &&
+                   strcmp(p->lexico->tokens[i + 1].tipo, "IDENTIFICADOR") == 0;
+        }
+    }
+    return 0;
+}
+
+/* O lexer junta fechamentos de genericos em >> ou >>>. Em contexto de tipo
+   cada caractere > e consumido separadamente, com o offset original. */
+static int fechar_generico(Parser *p, NoSintatico *no) {
+    const Token *t = atual(p);
+    unsigned n = 0;
+    if (p->gt_pendente) { consumir(p); return 1; }
+    while (n < t->tamanho && p->entrada[t->inicio + n] == '>') ++n;
+    if (!n) return exigir(p, ">", no);
+    if (n == t->tamanho || (n + 1 == t->tamanho &&
+                            p->entrada[t->inicio + n] == '=')) {
+        int tem_igual = n < t->tamanho;
+        if (n == 1) consumir(p);
+        else {
+            p->gt_pendente = n - 1;
+            p->igual_pendente = tem_igual;
+            p->gt_virtual = (Token){"OPERADOR", t->inicio + 1, 1, t->linha};
+        }
+        if (n == 1 && tem_igual) {
+            --p->posicao;
+            p->igual_pendente = 1;
+            p->gt_virtual = (Token){"OPERADOR", t->inicio + 1, 1, t->linha};
+        }
+        return 1;
+    }
+    return exigir(p, ">", no);
+}
+
+static int inicia_nome_tipo(Parser *p) {
+    return strcmp(atual(p)->tipo, "IDENTIFICADOR") == 0 ||
+           aceita(p, "void") || aceita(p, "dynamic") ||
+           aceita(p, "Function") || aceita(p, "type") ||
+           aceita(p, "async") || aceita(p, "sync") ||
+           aceita(p, "base") || aceita(p, "sealed") ||
+           aceita(p, "when") || aceita(p, "on") ||
+           aceita(p, "show") || aceita(p, "hide") ||
+           aceita(p, "of");
+}
+
+static NoSintatico *lista_tipos(Parser *p, const char *abertura, const char *fechamento) {
+    NoSintatico *no = novo(p, NO_TIPO);
+    exigir(p, abertura, no);
+    while (!fim(p) && !aceita(p, fechamento) && !p->gt_pendente) {
+        size_t antes = p->posicao;
+        filho(p, no, tipo(p));
+        if (tomar(p, "extends")) filho(p, no, tipo(p));
+        if (!tomar(p, ",")) break;
+        if (p->posicao == antes) break;
+    }
+    if (strcmp(fechamento, ">") == 0) fechar_generico(p, no);
+    else exigir(p, fechamento, no);
+    encerrar(p, no);
+    return no;
+}
+
+static NoSintatico *tipo(Parser *p) {
+    NoSintatico *no;
+    if (!entrar(p)) return folha(p, NO_RECUPERADO);
+    no = novo(p, NO_TIPO);
+    if (tomar(p, "(")) {
+        while (!fim(p) && !aceita(p, ")")) {
+            if (tomar(p, "{")) {
+                while (!fim(p) && !aceita(p, "}")) {
+                    filho(p, no, tipo(p));
+                    if (nome(p)) filho(p, no, folha(p, NO_NOME));
+                    if (!tomar(p, ",")) break;
+                }
+                exigir(p, "}", no);
+            } else filho(p, no, tipo(p));
+            if (!tomar(p, ",")) break;
+        }
+        exigir(p, ")", no);
+    } else if (inicia_nome_tipo(p)) {
+        filho(p, no, folha(p, NO_NOME));
+        while (tomar(p, ".")) {
+            if (nome(p)) filho(p, no, folha(p, NO_NOME));
+            else exigir(p, "nome", no);
+        }
+        if (aceita(p, "<")) filho(p, no, lista_tipos(p, "<", ">"));
     } else {
-        erro(p, "}", "Bloco nao terminado");
+        erro(p, "tipo", "Tipo esperado");
         no->recuperado = 1;
-        no->fim = atual(p)->inicio;
+    }
+    while (aceita(p, "?") &&
+           (!p->tipo_em_expressao ||
+            p->posicao + 1 >= p->lexico->quantidade_tokens ||
+            igual_token(p, &p->lexico->tokens[p->posicao + 1], ")") ||
+            igual_token(p, &p->lexico->tokens[p->posicao + 1], ";") ||
+            igual_token(p, &p->lexico->tokens[p->posicao + 1], "?") ||
+            igual_token(p, &p->lexico->tokens[p->posicao + 1], ",") ||
+            igual_token(p, &p->lexico->tokens[p->posicao + 1], "]") ||
+            igual_token(p, &p->lexico->tokens[p->posicao + 1], "}")))
+        consumir(p);
+    if (tomar(p, "Function")) {
+        if (aceita(p, "<")) filho(p, no, lista_tipos(p, "<", ">"));
+        if (aceita(p, "(")) {
+            consumir(p);
+            while (!fim(p) && !aceita(p, ")")) {
+                filho(p, no, tipo(p));
+                if (nome(p)) filho(p, no, folha(p, NO_NOME));
+                if (!tomar(p, ",")) break;
+            }
+            exigir(p, ")", no);
+        }
+        tomar(p, "?");
+    }
+    encerrar(p, no);
+    --p->profundidade;
+    return no;
+}
+
+static int literal(const Parser *p) {
+    const char *s = atual(p)->tipo;
+    return strcmp(s, "BOOLEANO") == 0 || strcmp(s, "NULO") == 0 ||
+           strncmp(s, "INTEIRO_", 8) == 0 || strcmp(s, "REAL") == 0 ||
+           strncmp(s, "STRING_", 7) == 0;
+}
+
+static NoSintatico *argumentos(Parser *p) {
+    NoSintatico *no = novo(p, NO_PARAMETRO);
+    exigir(p, "(", no);
+    while (!fim(p) && !aceita(p, ")")) {
+        size_t antes = p->posicao;
+        if (nome(p) && proximo(p, ":")) {
+            filho(p, no, folha(p, NO_NOME));
+            consumir(p);
+        }
+        filho(p, no, expressao(p, 1));
+        if (!tomar(p, ",")) break;
+        if (p->posicao == antes) break;
+    }
+    exigir(p, ")", no);
+    encerrar(p, no);
+    return no;
+}
+
+static int precedencia(Parser *p) {
+    if (aceita(p, "=") || aceita(p, "+=") || aceita(p, "-=") ||
+        aceita(p, "*=") || aceita(p, "/=") || aceita(p, "?" "?=") ||
+        aceita(p, "<<=") || aceita(p, ">>=") || aceita(p, ">>>=") ||
+        aceita(p, "&=") || aceita(p, "|=") || aceita(p, "^=")) return 1;
+    if (aceita(p, "??")) return 3;
+    if (aceita(p, "||")) return 4;
+    if (aceita(p, "&&")) return 5;
+    if (aceita(p, "|")) return 6;
+    if (aceita(p, "^")) return 7;
+    if (aceita(p, "&")) return 8;
+    if (aceita(p, "==") || aceita(p, "!=")) return 9;
+    if (aceita(p, "<") || aceita(p, ">") || aceita(p, "<=") ||
+        aceita(p, ">=") || aceita(p, "is") || aceita(p, "as")) return 10;
+    if (aceita(p, "<<") || aceita(p, ">>") || aceita(p, ">>>")) return 11;
+    if (aceita(p, "+") || aceita(p, "-")) return 12;
+    if (aceita(p, "*") || aceita(p, "/") || aceita(p, "~/") || aceita(p, "%")) return 13;
+    return 0;
+}
+
+static NoSintatico *elemento_colecao(Parser *p) {
+    NoSintatico *item;
+    if (!entrar(p)) return folha(p, NO_RECUPERADO);
+    if (aceita(p, "if")) {
+        item = novo(p, NO_IF);
+        consumir(p);
+        exigir(p, "(", item);
+        filho(p, item, expressao(p, 1));
+        if (tomar(p, "case")) filho(p, item, padrao(p));
+        exigir(p, ")", item);
+        filho(p, item, elemento_colecao(p));
+        if (tomar(p, "else")) filho(p, item, elemento_colecao(p));
+    } else if (aceita(p, "for") ||
+               (aceita(p, "await") && proximo(p, "for"))) {
+        item = novo(p, NO_FOR);
+        tomar(p, "await");
+        consumir(p);
+        cabecalho_for(p, item);
+        filho(p, item, elemento_colecao(p));
+    } else {
+        item = novo(p, NO_EXPRESSAO);
+        if (aceita(p, "...") || aceita(p, "...?")) {
+            consumir(p);
+            filho(p, item, expressao(p, 1));
+        } else {
+            tomar(p, "?");
+            filho(p, item, expressao(p, 1));
+            if (tomar(p, ":")) {
+                tomar(p, "?");
+                filho(p, item, expressao(p, 1));
+            }
+        }
+    }
+    encerrar(p, item);
+    --p->profundidade;
+    return item;
+}
+
+static NoSintatico *colecao(Parser *p, const char *fim_colecao) {
+    NoSintatico *no = novo(p, NO_COLECAO);
+    consumir(p);
+    while (!fim(p) && !aceita(p, fim_colecao)) {
+        size_t antes = p->posicao;
+        filho(p, no, elemento_colecao(p));
+        if (!tomar(p, ",")) break;
+        if (p->posicao == antes) break;
+    }
+    exigir(p, fim_colecao, no);
+    encerrar(p, no);
+    return no;
+}
+
+static NoSintatico *fatia(Parser *p, TipoNoSintatico tipo,
+                         size_t inicio, size_t fim_fatia, size_t linha) {
+    NoSintatico *no = novo(p, tipo);
+    if (no) {
+        no->inicio = inicio;
+        no->fim = fim_fatia;
+        no->linha = linha;
     }
     return no;
 }
 
-static NoSintatico *funcao(Parser *p) {
-    const Token *inicio = atual(p);
-    NoSintatico *no = novo_no(p, NO_FUNCAO, inicio->inicio,
-                             inicio->inicio, inicio->linha);
-    if (!no) return NULL;
-    if (aceita(p, "void")) {
-        filho(p, no, no_token(p, NO_TIPO));
-    } else if (nome(p) && p->posicao + 1 < p->lexico->quantidade_tokens &&
-               strcmp(p->lexico->tokens[p->posicao + 1].tipo, "IDENTIFICADOR") == 0) {
-        filho(p, no, no_token(p, NO_TIPO));
+static NoSintatico *string_literal(Parser *p) {
+    if (!entrar(p)) return folha(p, NO_RECUPERADO);
+    NoSintatico *no = novo(p, NO_STRING);
+    if (strcmp(atual(p)->tipo, "STRING_INTERPOLADA_ABERTURA") == 0) {
+        consumir(p);
+        while (!fim(p) && strcmp(atual(p)->tipo, "STRING_INTERPOLADA_FECHAMENTO") != 0) {
+            if (strcmp(atual(p)->tipo, "STRING_INTERPOLADA_TEXTO") == 0) {
+                filho(p, no, folha(p, NO_LITERAL));
+            } else if (strcmp(atual(p)->tipo, "INTERPOLACAO_INICIO") == 0) {
+                NoSintatico *inter = novo(p, NO_INTERPOLACAO);
+                consumir(p);
+                filho(p, inter, expressao(p, 1));
+                if (strcmp(atual(p)->tipo, "INTERPOLACAO_FIM") == 0) consumir(p);
+                else exigir(p, "}", inter);
+                encerrar(p, inter);
+                filho(p, no, inter);
+            } else {
+                erro(p, "fragmento de string", "Fragmento de interpolacao inesperado");
+                no->recuperado = 1;
+                consumir(p);
+            }
+        }
+        if (strcmp(atual(p)->tipo, "STRING_INTERPOLADA_FECHAMENTO") == 0) consumir(p);
+        else exigir(p, "fechamento de string", no);
+    } else {
+        const Token *t = atual(p);
+        size_t i, inicio_texto = 0;
+        consumir(p);
+        if (t->tamanho && p->entrada[t->inicio] != 'r' &&
+            p->entrada[t->inicio] != 'R') {
+            for (i = 0; i + 1 < t->tamanho; ++i) {
+                if (p->entrada[t->inicio + i] == '$' &&
+                    (i == 0 || p->entrada[t->inicio + i - 1] != '\\') &&
+                    p->entrada[t->inicio + i + 1] != '{' &&
+                    ((p->entrada[t->inicio + i + 1] >= 'A' &&
+                      p->entrada[t->inicio + i + 1] <= 'Z') ||
+                     (p->entrada[t->inicio + i + 1] >= 'a' &&
+                      p->entrada[t->inicio + i + 1] <= 'z') ||
+                     p->entrada[t->inicio + i + 1] == '_')) {
+                    size_t j = i + 2;
+                    NoSintatico *inter;
+                    while (j < t->tamanho &&
+                           ((p->entrada[t->inicio + j] >= 'A' &&
+                             p->entrada[t->inicio + j] <= 'Z') ||
+                            (p->entrada[t->inicio + j] >= 'a' &&
+                             p->entrada[t->inicio + j] <= 'z') ||
+                            (p->entrada[t->inicio + j] >= '0' &&
+                             p->entrada[t->inicio + j] <= '9') ||
+                            p->entrada[t->inicio + j] == '_')) ++j;
+                    if (i > inicio_texto)
+                        filho(p, no, fatia(p, NO_LITERAL, t->inicio + inicio_texto,
+                                           t->inicio + i, t->linha));
+                    inter = fatia(p, NO_INTERPOLACAO, t->inicio + i,
+                                  t->inicio + j, t->linha);
+                    filho(p, inter, fatia(p, NO_NOME, t->inicio + i + 1,
+                                          t->inicio + j, t->linha));
+                    filho(p, no, inter);
+                    inicio_texto = j;
+                    i = j - 1;
+                }
+            }
+        }
+        if (inicio_texto < t->tamanho)
+            filho(p, no, fatia(p, NO_LITERAL, t->inicio + inicio_texto,
+                               t->inicio + t->tamanho, t->linha));
     }
-    if (nome(p)) filho(p, no, no_token(p, NO_NOME));
-    else { erro(p, "nome da funcao", "Nome de funcao esperado"); no->recuperado = 1; }
-    if (!exigir(p, "(", no)) {
-        while (!fim(p) && !aceita(p, "(") && !aceita(p, "{") && !aceita(p, ";")) consumir(p);
-        if (aceita(p, "(")) consumir(p);
+    while (strncmp(atual(p)->tipo, "STRING_", 7) == 0 &&
+           strcmp(atual(p)->tipo, "STRING_INTERPOLADA_TEXTO") != 0 &&
+           strcmp(atual(p)->tipo, "STRING_INTERPOLADA_FECHAMENTO") != 0) {
+        if (strcmp(atual(p)->tipo, "STRING_INTERPOLADA_ABERTURA") == 0)
+            filho(p, no, string_literal(p));
+        else filho(p, no, folha(p, NO_LITERAL));
     }
-    if (!aceita(p, ")") && !aceita(p, "{") && !fim(p)) {
-        erro(p, ")", "Parametros ainda nao implementados");
+    encerrar(p, no);
+    --p->profundidade;
+    return no;
+}
+
+static NoSintatico *primaria(Parser *p) {
+    NoSintatico *no;
+    if (!entrar(p)) return folha(p, NO_RECUPERADO);
+    if (strncmp(atual(p)->tipo, "STRING_", 7) == 0) {
+        no = string_literal(p);
+    } else if (literal(p)) {
+        no = folha(p, NO_LITERAL);
+    } else if (aceita(p, "#")) {
+        no = novo(p, NO_LITERAL);
+        consumir(p);
+        if (nome(p)) {
+            filho(p, no, folha(p, NO_NOME));
+            while (tomar(p, ".")) {
+                if (nome(p)) filho(p, no, folha(p, NO_NOME));
+                else exigir(p, "nome", no);
+            }
+        } else if (aceita(p, "[") || aceita(p, "]") ||
+                   strcmp(atual(p)->tipo, "OPERADOR") == 0) {
+            consumir(p);
+            if (aceita(p, "]")) consumir(p);
+            tomar(p, "=");
+        } else exigir(p, "nome de simbolo", no);
+        encerrar(p, no);
+    } else if (fecha_parenteses_seguido_de_corpo(p)) {
+        no = novo(p, NO_FUNCAO);
+        filho(p, no, parametros(p));
+        if (tomar(p, "async") || tomar(p, "sync")) tomar(p, "*");
+        if (tomar(p, "=>")) filho(p, no, expressao(p, 1));
+        else if (aceita(p, "{")) filho(p, no, comando(p));
+        else exigir(p, "corpo de funcao", no);
+        encerrar(p, no);
+    } else if (aceita(p, "[") || aceita(p, "{")) {
+        no = colecao(p, aceita(p, "[") ? "]" : "}");
+    } else if (aceita(p, "<") && argumentos_tipo_em_seletor(p)) {
+        no = novo(p, NO_FUNCAO);
+        filho(p, no, lista_tipos(p, "<", ">"));
+        filho(p, no, parametros(p));
+        if (tomar(p, "async") || tomar(p, "sync")) tomar(p, "*");
+        if (tomar(p, "=>")) filho(p, no, expressao(p, 1));
+        else if (aceita(p, "{")) filho(p, no, comando(p));
+        else exigir(p, "corpo de funcao", no);
+        encerrar(p, no);
+    } else if (aceita(p, "<")) {
+        no = novo(p, NO_COLECAO);
+        filho(p, no, lista_tipos(p, "<", ">"));
+        if (aceita(p, "[") || aceita(p, "{"))
+            filho(p, no, colecao(p, aceita(p, "[") ? "]" : "}"));
+        else exigir(p, "[ ou {", no);
+        encerrar(p, no);
+    } else if (aceita(p, "(")) {
+        no = novo(p, NO_EXPRESSAO);
+        consumir(p);
+        if (aceita(p, ")")) no->tipo = NO_REGISTRO;
+        if (!aceita(p, ")")) {
+            if (nome(p) && proximo(p, ":")) {
+                no->tipo = NO_REGISTRO;
+                filho(p, no, folha(p, NO_NOME));
+                consumir(p);
+            }
+            filho(p, no, expressao(p, 1));
+            if (tomar(p, ",")) {
+                no->tipo = NO_REGISTRO;
+                while (!fim(p) && !aceita(p, ")")) {
+                    if (nome(p) && proximo(p, ":")) {
+                        filho(p, no, folha(p, NO_NOME));
+                        consumir(p);
+                    }
+                    filho(p, no, expressao(p, 1));
+                    if (!tomar(p, ",")) break;
+                }
+            }
+        }
+        exigir(p, ")", no);
+        encerrar(p, no);
+    } else if (aceita(p, "const") &&
+               (proximo(p, "<") || proximo(p, "[") ||
+                proximo(p, "{") || proximo(p, "("))) {
+        no = novo(p, NO_COLECAO);
+        consumir(p);
+        if (aceita(p, "<")) filho(p, no, lista_tipos(p, "<", ">"));
+        if (aceita(p, "[") || aceita(p, "{"))
+            filho(p, no, colecao(p, aceita(p, "[") ? "]" : "}"));
+        else if (aceita(p, "(")) {
+            no->tipo = NO_REGISTRO;
+            filho(p, no, argumentos(p));
+        } else exigir(p, "colecao", no);
+        encerrar(p, no);
+    } else if (aceita(p, "new") || aceita(p, "const")) {
+        no = novo(p, NO_CHAMADA);
+        consumir(p);
+        filho(p, no, tipo(p));
+        if (tomar(p, ".")) {
+            if (nome(p)) filho(p, no, folha(p, NO_NOME));
+            else exigir(p, "nome", no);
+        }
+        if (aceita(p, "(")) filho(p, no, argumentos(p));
+        encerrar(p, no);
+    } else if (aceita(p, "switch")) {
+        no = novo(p, NO_SWITCH);
+        consumir(p);
+        exigir(p, "(", no);
+        filho(p, no, expressao(p, 1));
+        exigir(p, ")", no);
+        exigir(p, "{", no);
+        while (!fim(p) && !aceita(p, "}")) {
+            size_t antes = p->posicao;
+            NoSintatico *item = novo(p, NO_CASE);
+            filho(p, item, padrao(p));
+            if (tomar(p, "when")) filho(p, item, expressao(p, 1));
+            exigir(p, "=>", item);
+            filho(p, item, expressao(p, 1));
+            encerrar(p, item);
+            filho(p, no, item);
+            if (!tomar(p, ",")) break;
+            if (p->posicao == antes) break;
+        }
+        exigir(p, "}", no);
+        encerrar(p, no);
+    } else if (nome(p) || aceita(p, "this") || aceita(p, "super")) {
+        no = folha(p, NO_NOME);
+    } else if (aceita(p, "!") || aceita(p, "~") || aceita(p, "-") ||
+               aceita(p, "++") || aceita(p, "--") || aceita(p, "await") ||
+               aceita(p, "throw")) {
+        no = novo(p, NO_OPERACAO);
+        consumir(p);
+        filho(p, no, expressao(p, 14));
+        encerrar(p, no);
+    } else {
+        no = novo(p, NO_RECUPERADO);
+        erro(p, "expressao", "Expressao esperada");
         no->recuperado = 1;
-        while (!fim(p) && !aceita(p, ")") && !aceita(p, "{")) consumir(p);
+        /* Delimitadores pertencem ao chamador; nao engolir a sincronizacao. */
+        if (!fim(p) && !aceita(p, ";") && !aceita(p, ",") &&
+            !aceita(p, ")") && !aceita(p, "]") && !aceita(p, "}") &&
+            !aceita(p, ":")) consumir(p);
+        encerrar(p, no);
+    }
+    --p->profundidade;
+    return no;
+}
+
+static int argumentos_tipo_em_seletor(Parser *p) {
+    size_t i;
+    int nivel = 0;
+    if (!aceita(p, "<")) return 0;
+    for (i = p->posicao; i < p->lexico->quantidade_tokens; ++i) {
+        const Token *t = &p->lexico->tokens[i];
+        size_t j;
+        if (igual_token(p, t, "<")) ++nivel;
+        else if (t->tamanho && t->inicio + t->tamanho <= p->tamanho &&
+                 p->entrada[t->inicio] == '>') {
+            for (j = 0; j < t->tamanho && p->entrada[t->inicio + j] == '>'; ++j)
+                --nivel;
+            if (nivel <= 0) {
+                if (j != t->tamanho ||
+                    i + 1 >= p->lexico->quantidade_tokens) return 0;
+                t = &p->lexico->tokens[i + 1];
+                return igual_token(p, t, "(") || igual_token(p, t, ".") ||
+                       igual_token(p, t, ";") || igual_token(p, t, ",") ||
+                       igual_token(p, t, ")") || igual_token(p, t, "]") ||
+                       igual_token(p, t, "}") || igual_token(p, t, "?");
+            }
+        } else if (igual_token(p, t, ";") || igual_token(p, t, "{") ||
+                   igual_token(p, t, "}")) return 0;
+    }
+    return 0;
+}
+
+static int argumentos_tipo_em_padrao(Parser *p) {
+    size_t i;
+    int nivel = 0;
+    if (!aceita(p, "<")) return 0;
+    for (i = p->posicao; i < p->lexico->quantidade_tokens; ++i) {
+        const Token *t = &p->lexico->tokens[i];
+        size_t j;
+        if (igual_token(p, t, "<")) ++nivel;
+        else if (t->tamanho && t->inicio + t->tamanho <= p->tamanho &&
+                 p->entrada[t->inicio] == '>') {
+            for (j = 0; j < t->tamanho && p->entrada[t->inicio + j] == '>'; ++j)
+                --nivel;
+            if (nivel <= 0) {
+                if (j != t->tamanho ||
+                    i + 1 >= p->lexico->quantidade_tokens) return 0;
+                t = &p->lexico->tokens[i + 1];
+                return igual_token(p, t, "[") || igual_token(p, t, "{");
+            }
+        }
+    }
+    return 0;
+}
+
+static int atribuivel(const NoSintatico *no) {
+    if (!no) return 0;
+    if (no->tipo == NO_NOME || no->tipo == NO_ACESSO ||
+        no->tipo == NO_REGISTRO || no->tipo == NO_COLECAO) return 1;
+    if (no->tipo == NO_EXPRESSAO && no->quantidade_filhos == 1)
+        return atribuivel(no->filhos[0]);
+    return 0;
+}
+
+static NoSintatico *expressao(Parser *p, int min_prec) {
+    NoSintatico *esq = primaria(p);
+    if (!esq) return NULL;
+    for (;;) {
+        int prec;
+        NoSintatico *no;
+        if (aceita(p, "<") && 15 >= min_prec &&
+            argumentos_tipo_em_seletor(p)) {
+            no = novo(p, NO_ACESSO);
+            no->inicio = esq->inicio; no->linha = esq->linha;
+            filho(p, no, esq);
+            filho(p, no, lista_tipos(p, "<", ">"));
+            if (aceita(p, "(")) {
+                no->tipo = NO_CHAMADA;
+                filho(p, no, argumentos(p));
+            }
+        } else if (aceita(p, "(") && 15 >= min_prec) {
+            no = novo(p, NO_CHAMADA);
+            no->inicio = esq->inicio; no->linha = esq->linha;
+            filho(p, no, esq);
+            filho(p, no, argumentos(p));
+        } else if ((aceita(p, ".") || aceita(p, "?.") ||
+                    aceita(p, "..") || aceita(p, "?..")) && 15 >= min_prec) {
+            no = novo(p, NO_ACESSO);
+            no->inicio = esq->inicio; no->linha = esq->linha;
+            filho(p, no, esq);
+            consumir(p);
+            if (nome(p) || aceita(p, "this") || aceita(p, "new"))
+                filho(p, no, folha(p, NO_NOME));
+            else if (tomar(p, "[")) {
+                filho(p, no, expressao(p, 1));
+                exigir(p, "]", no);
+            } else exigir(p, "membro", no);
+        } else if ((aceita(p, "[") ||
+                    (aceita(p, "?") && proximo(p, "["))) && 15 >= min_prec) {
+            no = novo(p, NO_ACESSO);
+            no->inicio = esq->inicio; no->linha = esq->linha;
+            filho(p, no, esq);
+            tomar(p, "?");
+            consumir(p);
+            filho(p, no, expressao(p, 1));
+            exigir(p, "]", no);
+        } else if ((aceita(p, "++") || aceita(p, "--") || aceita(p, "!")) &&
+                   15 >= min_prec) {
+            no = novo(p, NO_OPERACAO);
+            no->inicio = esq->inicio; no->linha = esq->linha;
+            filho(p, no, esq);
+            consumir(p);
+        } else if (aceita(p, "?") && min_prec <= 2) {
+            no = novo(p, NO_CONDICIONAL);
+            no->inicio = esq->inicio; no->linha = esq->linha;
+            filho(p, no, esq);
+            consumir(p);
+            filho(p, no, expressao(p, 1));
+            exigir(p, ":", no);
+            filho(p, no, expressao(p, 2));
+        } else if ((prec = precedencia(p)) >= min_prec && prec) {
+            int operador_tipo = aceita(p, "is") || aceita(p, "as");
+            no = novo(p, prec == 1 ? NO_ATRIBUICAO : NO_OPERACAO);
+            no->inicio = esq->inicio; no->linha = esq->linha;
+            if (prec == 1 && !atribuivel(esq)) {
+                erro(p, "expressao atribuivel", "Lado esquerdo invalido");
+                no->recuperado = 1;
+            }
+            if (prec == 1 && (esq->tipo == NO_REGISTRO ||
+                              esq->tipo == NO_COLECAO))
+                esq->tipo = NO_PADRAO;
+            filho(p, no, esq);
+            if (aceita(p, "is") && proximo(p, "!")) {
+                consumir(p); consumir(p);
+            } else consumir(p);
+            if (operador_tipo) {
+                int anterior = p->tipo_em_expressao;
+                tomar(p, "!");
+                p->tipo_em_expressao = 1;
+                filho(p, no, tipo(p));
+                p->tipo_em_expressao = anterior;
+            } else filho(p, no, expressao(p, prec + (prec == 1 ? 0 : 1)));
+        } else break;
+        encerrar(p, no);
+        esq = no;
+    }
+    return esq;
+}
+
+static NoSintatico *padrao(Parser *p) {
+    NoSintatico *no = novo(p, NO_PADRAO);
+    if (!entrar(p)) { no->recuperado = 1; return no; }
+    if (tomar(p, "var") || tomar(p, "final")) { }
+    if (aceita(p, "[") || aceita(p, "{") || aceita(p, "(")) {
+        int mapa = aceita(p, "{");
+        const char *fecho = aceita(p, "[") ? "]" : aceita(p, "{") ? "}" : ")";
+        consumir(p);
+        while (!fim(p) && !aceita(p, fecho)) {
+            size_t antes = p->posicao;
+            if (tomar(p, "...")) {
+                if (!aceita(p, ",") && !aceita(p, fecho))
+                    filho(p, no, padrao(p));
+            } else {
+                if (mapa) {
+                    filho(p, no, expressao(p, 2));
+                    exigir(p, ":", no);
+                } else if (nome(p) && proximo(p, ":")) {
+                    filho(p, no, folha(p, NO_NOME));
+                    consumir(p);
+                }
+                filho(p, no, padrao(p));
+            }
+            if (!tomar(p, ",")) break;
+            if (p->posicao == antes) break;
+        }
+        exigir(p, fecho, no);
+    } else if (aceita(p, "<") && argumentos_tipo_em_padrao(p)) {
+        filho(p, no, lista_tipos(p, "<", ">"));
+        filho(p, no, padrao(p));
+    } else if (aceita(p, "const")) {
+        filho(p, no, primaria(p));
+    } else if (aceita(p, "==") || aceita(p, "!=") ||
+               aceita(p, "<") || aceita(p, "<=") ||
+               aceita(p, ">") || aceita(p, ">=")) {
+        consumir(p);
+        filho(p, no, expressao(p, 11));
+    } else if (possivel_tipo(p) || (nome(p) && proximo(p, "("))) {
+        filho(p, no, tipo(p));
+        if (tomar(p, "(")) {
+            while (!fim(p) && !aceita(p, ")")) {
+                size_t antes = p->posicao;
+                if (nome(p) && proximo(p, ":")) {
+                    filho(p, no, folha(p, NO_NOME));
+                    consumir(p);
+                }
+                filho(p, no, padrao(p));
+                if (!tomar(p, ",")) break;
+                if (p->posicao == antes) break;
+            }
+            exigir(p, ")", no);
+        } else if (nome(p)) filho(p, no, folha(p, NO_NOME));
+        else exigir(p, "nome", no);
+    } else if (literal(p) || nome(p) || aceita(p, "_") ||
+               aceita(p, "null") || aceita(p, "true") || aceita(p, "false")) {
+        filho(p, no, folha(p, literal(p) ? NO_LITERAL : NO_NOME));
+    } else {
+        erro(p, "padrao", "Padrao esperado");
+        no->recuperado = 1;
+        if (!fim(p) && !aceita(p, ",") && !aceita(p, ")") &&
+            !aceita(p, "]") && !aceita(p, "}") && !aceita(p, ":"))
+            consumir(p);
+    }
+    while (tomar(p, "as")) filho(p, no, tipo(p));
+    if (aceita(p, "?") || aceita(p, "!")) consumir(p);
+    if (tomar(p, "&&") || tomar(p, "||")) filho(p, no, padrao(p));
+    encerrar(p, no);
+    --p->profundidade;
+    return no;
+}
+
+static int modificador(Parser *p) {
+    return aceita(p, "augment") || aceita(p, "abstract") || aceita(p, "base") ||
+           aceita(p, "interface") || aceita(p, "final") ||
+           aceita(p, "sealed") || aceita(p, "mixin") ||
+           aceita(p, "static") || aceita(p, "external") ||
+           aceita(p, "covariant") || aceita(p, "late");
+}
+
+static NoSintatico *anotacao(Parser *p) {
+    NoSintatico *no = novo(p, NO_ANOTACAO);
+    consumir(p);
+    if (nome(p)) filho(p, no, folha(p, NO_NOME));
+    else exigir(p, "nome de anotacao", no);
+    while (tomar(p, ".")) {
+        if (nome(p)) filho(p, no, folha(p, NO_NOME));
+        else exigir(p, "nome", no);
+    }
+    if (aceita(p, "(")) filho(p, no, argumentos(p));
+    encerrar(p, no);
+    return no;
+}
+
+static int possivel_tipo(Parser *p) {
+    Parser q = *p;
+    if (aceita(p, "void") || aceita(p, "dynamic")) return 1;
+    if (!nome(p) || p->gt_pendente) return 0;
+    if (p->posicao + 1 < p->lexico->quantidade_tokens) {
+        const Token *t = &p->lexico->tokens[p->posicao + 1];
+        consumir(&q);
+        return nome(&q) || igual_token(p, t, "<") || igual_token(p, t, "?") ||
+               igual_token(p, t, "Function") ||
+               igual_token(p, t, "get") || igual_token(p, t, "set") ||
+               igual_token(p, t, "operator");
+    }
+    return 0;
+}
+
+static NoSintatico *parametros(Parser *p) {
+    if (!entrar(p)) return folha(p, NO_RECUPERADO);
+    NoSintatico *lista = novo(p, NO_PARAMETRO);
+    exigir(p, "(", lista);
+    while (!fim(p) && !aceita(p, ")")) {
+        size_t antes = p->posicao;
+        NoSintatico *no = novo(p, NO_PARAMETRO);
+        if (aceita(p, "{") &&
+            ((proximo(p, "}") &&
+              (p->posicao + 2 >= p->lexico->quantidade_tokens ||
+               !igual_token(p, &p->lexico->tokens[p->posicao + 2], ")"))) ||
+             p->posicao + 1 >= p->lexico->quantidade_tokens)) {
+            liberar_rastreado(p, no);
+            break;
+        }
+        if (aceita(p, "[") || aceita(p, "{")) {
+            char fecha = aceita(p, "[") ? ']' : '}';
+            consumir(p);
+            while (!fim(p) && !aceita(p, fecha == ']' ? "]" : "}")) {
+                size_t item_antes = p->posicao;
+                NoSintatico *item = novo(p, NO_PARAMETRO);
+                while (aceita(p, "@")) filho(p, item, anotacao(p));
+                if (tomar(p, "required") || tomar(p, "covariant")) { }
+                if (aceita(p, "final") || aceita(p, "const") ||
+                    aceita(p, "var")) consumir(p);
+                if (possivel_tipo(p)) filho(p, item, tipo(p));
+                if (tomar(p, "this") || tomar(p, "super")) exigir(p, ".", item);
+                if (nome(p)) filho(p, item, folha(p, NO_NOME));
+                else exigir(p, "parametro", item);
+                if (aceita(p, "<")) filho(p, item, lista_tipos(p, "<", ">"));
+                if (aceita(p, "(")) {
+                    filho(p, item, parametros(p));
+                    tomar(p, "?");
+                }
+                if (tomar(p, "=") || tomar(p, ":")) filho(p, item, expressao(p, 1));
+                encerrar(p, item);
+                filho(p, no, item);
+                if (!tomar(p, ",")) break;
+                if (p->posicao == item_antes) break;
+            }
+            exigir(p, fecha == ']' ? "]" : "}", no);
+        } else {
+            while (aceita(p, "@")) filho(p, no, anotacao(p));
+            if (tomar(p, "required") || tomar(p, "covariant")) { }
+            if (aceita(p, "final") || aceita(p, "const") ||
+                aceita(p, "var")) consumir(p);
+            if (possivel_tipo(p)) filho(p, no, tipo(p));
+            if (tomar(p, "this") || tomar(p, "super")) exigir(p, ".", no);
+            if (nome(p)) filho(p, no, folha(p, NO_NOME));
+            else exigir(p, "parametro", no);
+            if (aceita(p, "<")) filho(p, no, lista_tipos(p, "<", ">"));
+            if (aceita(p, "(")) {
+                filho(p, no, parametros(p));
+                tomar(p, "?");
+            }
+            if (tomar(p, "=")) filho(p, no, expressao(p, 1));
+        }
+        encerrar(p, no);
+        filho(p, lista, no);
+        if (!tomar(p, ",")) break;
+        if (p->posicao == antes) break;
+    }
+    exigir(p, ")", lista);
+    encerrar(p, lista);
+    --p->profundidade;
+    return lista;
+}
+
+static NoSintatico *variavel(Parser *p, int tem_tipo) {
+    NoSintatico *no = novo(p, NO_VARIAVEL);
+    if (tomar(p, "late")) tem_tipo = 1;
+    if (aceita(p, "var") || aceita(p, "final") || aceita(p, "const")) {
+        consumir(p);
+        if (possivel_tipo(p)) filho(p, no, tipo(p));
+    } else if (tem_tipo) filho(p, no, tipo(p));
+    if (aceita(p, "[") || aceita(p, "{") || aceita(p, "(")) {
+        filho(p, no, padrao(p));
+        exigir(p, "=", no);
+        filho(p, no, expressao(p, 1));
+        exigir(p, ";", no);
+        encerrar(p, no);
+        return no;
+    }
+    do {
+        if (nome(p)) filho(p, no, folha(p, NO_NOME));
+        else { exigir(p, "nome da variavel", no); break; }
+        if (tomar(p, "=")) filho(p, no, expressao(p, 1));
+    } while (tomar(p, ","));
+    exigir(p, ";", no);
+    encerrar(p, no);
+    return no;
+}
+
+static NoSintatico *corpo_funcao(Parser *p, NoSintatico *no) {
+    if (tomar(p, "async") || tomar(p, "sync")) tomar(p, "*");
+    if (tomar(p, "=>")) {
+        filho(p, no, expressao(p, 1));
+        exigir(p, ";", no);
+    } else if (aceita(p, "{")) {
+        filho(p, no, comando(p));
+    } else exigir(p, ";", no);
+    encerrar(p, no);
+    return no;
+}
+
+static int marcador_seguido_de_nome(Parser *p, const char *marcador) {
+    Parser q = *p;
+    if (!tomar(&q, marcador)) return 0;
+    return nome(&q);
+}
+
+static NoSintatico *funcao_ou_membro(Parser *p, int membro) {
+    NoSintatico *no = novo(p, membro ? NO_MEMBRO : NO_FUNCAO);
+    int getter = 0;
+    while (aceita(p, "@")) filho(p, no, anotacao(p));
+    while (aceita(p, "augment") || aceita(p, "static") || aceita(p, "external") ||
+           aceita(p, "abstract") || aceita(p, "covariant")) consumir(p);
+    if (membro && aceita(p, "const")) consumir(p);
+    if (aceita(p, "late") || aceita(p, "final") ||
+        aceita(p, "const") || aceita(p, "var")) {
+        NoSintatico *var = variavel(p, 0);
+        if (var && no) {
+            var->inicio = no->inicio;
+            var->linha = no->linha;
+        }
+        liberar_rastreado(p, no);
+        return var;
+    }
+    if (aceita(p, "factory")) consumir(p);
+    if (aceita(p, "void") || aceita(p, "dynamic") ||
+        possivel_tipo(p) || parece_tipo_registro(p))
+        filho(p, no, tipo(p));
+    if (marcador_seguido_de_nome(p, "get")) {
+        consumir(p);
+        getter = 1;
+    } else if (marcador_seguido_de_nome(p, "set")) consumir(p);
+    if (tomar(p, "operator")) {
+        if (tomar(p, "[")) {
+            exigir(p, "]", no);
+            tomar(p, "=");
+        } else if (!fim(p) && !aceita(p, "("))
+            filho(p, no, folha(p, NO_NOME));
+        else exigir(p, "operador", no);
+    } else if (nome(p)) {
+        filho(p, no, folha(p, NO_NOME));
+        if (tomar(p, ".")) {
+            if (nome(p)) filho(p, no, folha(p, NO_NOME));
+            else exigir(p, "nome", no);
+        }
+    } else {
+        exigir(p, "nome da declaracao", no);
+    }
+    if (aceita(p, "<")) filho(p, no, lista_tipos(p, "<", ">"));
+    if (getter) return corpo_funcao(p, no);
+    if (aceita(p, "(")) {
+        filho(p, no, parametros(p));
+        if (tomar(p, "=")) {
+            if (nome(p)) filho(p, no, folha(p, NO_NOME));
+            else exigir(p, "construtor", no);
+            while (tomar(p, ".")) {
+                if (nome(p)) filho(p, no, folha(p, NO_NOME));
+                else exigir(p, "nome", no);
+            }
+            if (aceita(p, "(")) filho(p, no, argumentos(p));
+            exigir(p, ";", no);
+            encerrar(p, no);
+            return no;
+        }
+        if (tomar(p, ":")) {
+            do {
+                NoSintatico *ini = novo(p, NO_EXPRESSAO);
+                if (tomar(p, "assert")) filho(p, ini, argumentos(p));
+                else filho(p, ini, expressao(p, 2));
+                encerrar(p, ini);
+                filho(p, no, ini);
+            } while (tomar(p, ","));
+        }
+        return corpo_funcao(p, no);
+    }
+    if (tomar(p, "=")) filho(p, no, expressao(p, 1));
+    while (tomar(p, ",")) {
+        if (nome(p)) filho(p, no, folha(p, NO_NOME));
+        else exigir(p, "nome", no);
+        if (tomar(p, "=")) filho(p, no, expressao(p, 1));
+    }
+    exigir(p, ";", no);
+    no->tipo = NO_VARIAVEL;
+    encerrar(p, no);
+    return no;
+}
+
+static NoSintatico *diretiva(Parser *p) {
+    NoSintatico *no = novo(p, NO_DIRETIVA);
+    int tipo_diretiva = 0, fase = 0, prefixo_visto = 0;
+    int augmentada;
+    while (aceita(p, "@")) filho(p, no, anotacao(p));
+    augmentada = tomar(p, "augment");
+    if (tomar(p, "library")) tipo_diretiva = augmentada ? 5 : 0;
+    else if (tomar(p, "import")) tipo_diretiva = 1;
+    else if (tomar(p, "export")) tipo_diretiva = 2;
+    else if (tomar(p, "part")) tipo_diretiva = tomar(p, "of") ? 4 : 3;
+    else exigir(p, "diretiva", no);
+    if (tipo_diretiva == 1) tomar(p, "augment");
+    if (tipo_diretiva == 0 && nome(p)) {
+        filho(p, no, folha(p, NO_NOME));
+        while (tomar(p, ".")) {
+            if (nome(p)) filho(p, no, folha(p, NO_NOME));
+            else exigir(p, "nome", no);
+        }
+    } else if (tipo_diretiva != 0 &&
+               strncmp(atual(p)->tipo, "STRING_", 7) == 0) {
+        filho(p, no, string_literal(p));
+    } else if (tipo_diretiva != 0 || !aceita(p, ";"))
+        exigir(p, tipo_diretiva == 0 ? "nome" : "URI", no);
+    while (!fim(p) && !aceita(p, ";")) {
+        size_t antes = p->posicao;
+        if (aceita(p, "if")) {
+            if ((tipo_diretiva != 1 && tipo_diretiva != 2) || fase != 0) {
+                erro(p, "URI configuravel", "Condicao fora de lugar");
+                no->recuperado = 1;
+            }
+            consumir(p);
+            exigir(p, "(", no);
+            while (!fim(p) && !aceita(p, ")")) {
+                size_t antes_condicao = p->posicao;
+                if (aceita(p, ".") || aceita(p, "==")) consumir(p);
+                else if (strncmp(atual(p)->tipo, "STRING_", 7) == 0)
+                    filho(p, no, string_literal(p));
+                else if (strcmp(atual(p)->tipo, "IDENTIFICADOR") == 0 ||
+                         strcmp(atual(p)->tipo, "PALAVRA_RESERVADA") == 0)
+                    filho(p, no, folha(p, NO_NOME));
+                else {
+                    erro(p, "identificador de configuracao", "Condicao de URI invalida");
+                    no->recuperado = 1;
+                    consumir(p);
+                }
+                if (p->posicao == antes_condicao) break;
+            }
+            exigir(p, ")", no);
+            if (strncmp(atual(p)->tipo, "STRING_", 7) == 0)
+                filho(p, no, string_literal(p));
+            else exigir(p, "URI", no);
+        } else if (tomar(p, "deferred")) {
+            if (tipo_diretiva != 1 || fase > 1 || prefixo_visto) {
+                erro(p, "prefixo de importacao", "deferred fora de lugar");
+                no->recuperado = 1;
+            }
+            fase = 1;
+            prefixo_visto = 1;
+            exigir(p, "as", no);
+            if (nome(p)) filho(p, no, folha(p, NO_NOME));
+            else exigir(p, "prefixo", no);
+        } else if (tomar(p, "as")) {
+            if (tipo_diretiva != 1 || fase > 1 || prefixo_visto) {
+                erro(p, "prefixo de importacao", "as fora de lugar");
+                no->recuperado = 1;
+            }
+            fase = 1;
+            prefixo_visto = 1;
+            if (nome(p)) filho(p, no, folha(p, NO_NOME));
+            else exigir(p, "prefixo", no);
+        } else if (aceita(p, "show") || aceita(p, "hide")) {
+            if (tipo_diretiva != 1 && tipo_diretiva != 2) {
+                erro(p, ";", "Combinador fora de lugar");
+                no->recuperado = 1;
+            }
+            fase = 2;
+            consumir(p);
+            if (nome(p)) filho(p, no, folha(p, NO_NOME));
+            else exigir(p, "nome", no);
+            while (tomar(p, ",")) {
+                if (nome(p)) filho(p, no, folha(p, NO_NOME));
+                else exigir(p, "nome", no);
+            }
+        } else {
+            erro(p, ";", "Elemento de diretiva inesperado");
+            no->recuperado = 1;
+            consumir(p);
+        }
+        if (p->posicao == antes) break;
+    }
+    exigir(p, ";", no);
+    encerrar(p, no);
+    return no;
+}
+
+static NoSintatico *classe(Parser *p) {
+    NoSintatico *no = novo(p, NO_CLASSE);
+    int tipo_extensao = 0, viu_on = 0;
+    unsigned modificadores = 0;
+    while (aceita(p, "@")) filho(p, no, anotacao(p));
+    while (aceita(p, "augment") || aceita(p, "abstract") || aceita(p, "base") ||
+           aceita(p, "interface") || aceita(p, "final") ||
+           aceita(p, "sealed") || (aceita(p, "mixin") && proximo(p, "class"))) {
+        unsigned bit = aceita(p, "abstract") ? 1u :
+                       aceita(p, "base") ? 2u :
+                       aceita(p, "interface") ? 4u :
+                       aceita(p, "final") ? 8u :
+                       aceita(p, "sealed") ? 16u :
+                       aceita(p, "mixin") ? 32u : 0u;
+        if (bit && (modificadores & bit)) {
+            erro(p, "modificador unico", "Modificador duplicado");
+            no->recuperado = 1;
+        }
+        modificadores |= bit;
+        consumir(p);
+    }
+    if (tomar(p, "class")) no->tipo = NO_CLASSE;
+    else if (tomar(p, "mixin")) no->tipo = NO_MIXIN;
+    else if (tomar(p, "enum")) no->tipo = NO_ENUM;
+    else if (tomar(p, "extension")) no->tipo = NO_EXTENSAO;
+    else exigir(p, "declaracao de tipo", no);
+    if ((no->tipo == NO_CLASSE &&
+         (((modificadores & 16u) && (modificadores & ~16u)) ||
+          ((!!(modificadores & 2u) + !!(modificadores & 4u) +
+            !!(modificadores & 8u)) > 1) ||
+          ((modificadores & 32u) && (modificadores & (4u | 8u | 16u))))) ||
+        (no->tipo == NO_MIXIN && (modificadores & ~2u)) ||
+        ((no->tipo == NO_ENUM || no->tipo == NO_EXTENSAO) && modificadores)) {
+        erro(p, "modificadores permitidos", "Combinacao de modificadores invalida");
+        no->recuperado = 1;
+    }
+    if (no->tipo == NO_EXTENSAO && tomar(p, "type")) {
+        tipo_extensao = 1;
+        tomar(p, "const");
+    }
+    if (nome(p)) filho(p, no, folha(p, NO_NOME));
+    else if (no->tipo != NO_EXTENSAO) exigir(p, "nome", no);
+    if (aceita(p, "<")) filho(p, no, lista_tipos(p, "<", ">"));
+    if (tomar(p, "=")) {
+        filho(p, no, tipo(p));
+        exigir(p, "with", no);
+        do { filho(p, no, tipo(p)); } while (tomar(p, ","));
+        if (tomar(p, "implements"))
+            do { filho(p, no, tipo(p)); } while (tomar(p, ","));
+        exigir(p, ";", no);
+        encerrar(p, no);
+        return no;
+    }
+    if (tipo_extensao && tomar(p, ".")) {
+        if (nome(p) || aceita(p, "new")) filho(p, no, folha(p, NO_NOME));
+        else exigir(p, "nome da representacao", no);
+    }
+    if (aceita(p, "(")) filho(p, no, parametros(p));
+    else if (tipo_extensao) exigir(p, "representacao da extensao", no);
+    while (!fim(p) && !aceita(p, "{") && !aceita(p, ";")) {
+        size_t antes = p->posicao;
+        if (aceita(p, "extends") || aceita(p, "with") ||
+            aceita(p, "implements") || aceita(p, "on")) {
+            if (aceita(p, "on")) viu_on = 1;
+            consumir(p);
+            do { filho(p, no, tipo(p)); } while (tomar(p, ","));
+        } else {
+            erro(p, "{", "Cabecalho de tipo inesperado");
+            no->recuperado = 1;
+            consumir(p);
+        }
+        if (p->posicao == antes) break;
+    }
+    if (no->tipo == NO_EXTENSAO && !tipo_extensao && !viu_on)
+        exigir(p, "on", no);
+    if (tomar(p, ";")) {
+        erro(p, "{", "Corpo da declaracao ausente");
+        no->recuperado = 1;
+        encerrar(p, no);
+        return no;
+    }
+    exigir(p, "{", no);
+    if (no->tipo == NO_ENUM) {
+        size_t entradas = 0;
+        while (nome(p) || aceita(p, "@")) {
+            NoSintatico *item = novo(p, NO_MEMBRO);
+            while (aceita(p, "@")) filho(p, item, anotacao(p));
+            if (nome(p)) filho(p, item, folha(p, NO_NOME));
+            if (aceita(p, "<")) filho(p, item, lista_tipos(p, "<", ">"));
+            if (tomar(p, ".")) {
+                if (nome(p) || aceita(p, "new"))
+                    filho(p, item, folha(p, NO_NOME));
+                else exigir(p, "construtor", item);
+            }
+            if (aceita(p, "(")) filho(p, item, argumentos(p));
+            encerrar(p, item);
+            filho(p, no, item);
+            ++entradas;
+            if (!tomar(p, ",")) break;
+            if (aceita(p, ";") || aceita(p, "}")) break;
+        }
+        if (!entradas) exigir(p, "entrada de enum", no);
+        tomar(p, ";");
+    }
+    while (!fim(p) && !aceita(p, "}")) {
+        size_t antes = p->posicao;
+        filho(p, no, declaracao(p, 1));
+        if (p->posicao == antes) consumir(p);
+    }
+    exigir(p, "}", no);
+    encerrar(p, no);
+    return no;
+}
+
+static NoSintatico *declaracao(Parser *p, int membro) {
+    NoSintatico *no;
+    Parser q = *p;
+    if (aceita(p, "import") || aceita(p, "export") ||
+        aceita(p, "library") || aceita(p, "part"))
+        return diretiva(p);
+    while (tomar(&q, "@")) {
+        if (nome(&q)) consumir(&q);
+        while (tomar(&q, ".")) {
+            if (nome(&q)) consumir(&q);
+            else break;
+        }
+        if (tomar(&q, "(")) {
+            unsigned nivel = 1;
+            while (!fim(&q) && nivel) {
+                if (aceita(&q, "(")) ++nivel;
+                if (aceita(&q, ")")) --nivel;
+                consumir(&q);
+            }
+        }
+    }
+    while (modificador(&q)) consumir(&q);
+    if (aceita(&q, "import") || aceita(&q, "export") ||
+        aceita(&q, "library") || aceita(&q, "part")) return diretiva(p);
+    if (aceita(&q, "class") || aceita(&q, "mixin") ||
+        aceita(&q, "enum") || aceita(&q, "extension"))
+        return classe(p);
+    if (aceita(&q, "typedef")) {
+        no = novo(p, NO_TYPEDEF);
+        while (aceita(p, "@")) filho(p, no, anotacao(p));
+        consumir(p);
+        if (nome(p)) filho(p, no, folha(p, NO_NOME));
+        else exigir(p, "nome", no);
+        if (aceita(p, "<")) filho(p, no, lista_tipos(p, "<", ">"));
+        if (tomar(p, "=")) filho(p, no, tipo(p));
+        else if (aceita(p, "(")) filho(p, no, parametros(p));
+        exigir(p, ";", no);
+        encerrar(p, no);
+        return no;
+    }
+    if (aceita(p, "var") || aceita(p, "final") ||
+        aceita(p, "const") || aceita(p, "late")) {
+        if (!(membro && aceita(p, "const") &&
+              p->posicao + 2 < p->lexico->quantidade_tokens &&
+              strcmp(p->lexico->tokens[p->posicao + 1].tipo, "IDENTIFICADOR") == 0 &&
+              (igual_token(p, &p->lexico->tokens[p->posicao + 2], "(") ||
+               igual_token(p, &p->lexico->tokens[p->posicao + 2], "."))))
+            return variavel(p, 0);
+    }
+    if (nome(p) || inicia_nome_tipo(p) || parece_tipo_registro(p) ||
+        aceita(p, "static") ||
+        aceita(p, "external") || aceita(p, "factory") ||
+        (membro && aceita(p, "const")) ||
+        aceita(p, "get") || aceita(p, "set") || aceita(p, "@"))
+        return funcao_ou_membro(p, membro);
+    no = novo(p, NO_RECUPERADO);
+    erro(p, membro ? "membro" : "declaracao superior", "Declaracao esperada");
+    no->recuperado = 1;
+    while (!fim(p) && !aceita(p, ";") && !aceita(p, "}")) consumir(p);
+    tomar(p, ";");
+    encerrar(p, no);
+    return no;
+}
+
+static NoSintatico *cabecalho_for(Parser *p, NoSintatico *no) {
+    exigir(p, "(", no);
+    if (!aceita(p, ";")) {
+        if (aceita(p, "var") || aceita(p, "final") ||
+            aceita(p, "const") || possivel_tipo(p)) {
+            NoSintatico *var = novo(p, NO_VARIAVEL);
+            if (aceita(p, "var") || aceita(p, "final") ||
+                aceita(p, "const")) consumir(p);
+            if (possivel_tipo(p)) filho(p, var, tipo(p));
+            if (aceita(p, "[") || aceita(p, "{") || aceita(p, "("))
+                filho(p, var, padrao(p));
+            else if (nome(p)) filho(p, var, folha(p, NO_NOME));
+            else exigir(p, "nome", var);
+            if (tomar(p, "=")) filho(p, var, expressao(p, 1));
+            while (tomar(p, ",")) {
+                if (nome(p)) filho(p, var, folha(p, NO_NOME));
+                else exigir(p, "nome", var);
+                if (tomar(p, "=")) filho(p, var, expressao(p, 1));
+            }
+            encerrar(p, var);
+            filho(p, no, var);
+        } else filho(p, no, expressao(p, 1));
+    }
+    if (tomar(p, "in")) {
+        filho(p, no, expressao(p, 1));
+        exigir(p, ")", no);
+        return no;
+    }
+    exigir(p, ";", no);
+    if (!aceita(p, ";")) filho(p, no, expressao(p, 1));
+    exigir(p, ";", no);
+    if (!aceita(p, ")")) {
+        do { filho(p, no, expressao(p, 1)); } while (tomar(p, ","));
     }
     exigir(p, ")", no);
-    filho(p, no, bloco(p));
-    if (no->quantidade_filhos) no->fim = no->filhos[no->quantidade_filhos - 1]->fim;
-    if (no->quantidade_filhos && no->filhos[no->quantidade_filhos - 1]->recuperado)
-        no->recuperado = 1;
+    return no;
+}
+
+static NoSintatico *comando(Parser *p) {
+    NoSintatico *no;
+    const Token *inicio = atual(p);
+    if (!entrar(p)) return folha(p, NO_RECUPERADO);
+    if (nome(p) && proximo(p, ":")) {
+        no = novo(p, NO_COMANDO);
+        filho(p, no, folha(p, NO_NOME));
+        consumir(p);
+        filho(p, no, comando(p));
+    } else if (tomar(p, "{")) {
+        no = novo(p, NO_BLOCO);
+        /* O intervalo do bloco inclui a chave de abertura. */
+        if (p->posicao) {
+            const Token *t = &p->lexico->tokens[p->posicao - 1];
+            no->inicio = t->inicio;
+            no->linha = t->linha;
+        }
+        while (!fim(p) && !aceita(p, "}")) {
+            size_t antes = p->posicao;
+            filho(p, no, comando(p));
+            if (p->posicao == antes) consumir(p);
+        }
+        exigir(p, "}", no);
+    } else if (tomar(p, "if")) {
+        no = novo(p, NO_IF);
+        exigir(p, "(", no);
+        filho(p, no, expressao(p, 1));
+        if (tomar(p, "case")) {
+            filho(p, no, padrao(p));
+            if (tomar(p, "when")) filho(p, no, expressao(p, 1));
+        }
+        exigir(p, ")", no);
+        filho(p, no, comando(p));
+        if (tomar(p, "else")) filho(p, no, comando(p));
+    } else if (aceita(p, "for") || (aceita(p, "await") && proximo(p, "for"))) {
+        no = novo(p, NO_FOR);
+        tomar(p, "await");
+        consumir(p);
+        cabecalho_for(p, no);
+        filho(p, no, comando(p));
+    } else if (tomar(p, "while")) {
+        no = novo(p, NO_WHILE);
+        exigir(p, "(", no);
+        filho(p, no, expressao(p, 1));
+        exigir(p, ")", no);
+        filho(p, no, comando(p));
+    } else if (tomar(p, "do")) {
+        no = novo(p, NO_WHILE);
+        filho(p, no, comando(p));
+        exigir(p, "while", no);
+        exigir(p, "(", no);
+        filho(p, no, expressao(p, 1));
+        exigir(p, ")", no);
+        exigir(p, ";", no);
+    } else if (tomar(p, "switch")) {
+        no = novo(p, NO_SWITCH);
+        int padrao_visto = 0;
+        exigir(p, "(", no);
+        filho(p, no, expressao(p, 1));
+        exigir(p, ")", no);
+        exigir(p, "{", no);
+        while (!fim(p) && !aceita(p, "}")) {
+            size_t antes = p->posicao;
+            NoSintatico *item = novo(p, NO_CASE);
+            while (nome(p) && proximo(p, ":")) {
+                filho(p, item, folha(p, NO_NOME));
+                consumir(p);
+            }
+            if (tomar(p, "case")) {
+                if (padrao_visto) {
+                    erro(p, "fim do switch", "Case depois de default");
+                    item->recuperado = 1;
+                }
+                filho(p, item, padrao(p));
+                if (tomar(p, "when")) filho(p, item, expressao(p, 1));
+            } else if (tomar(p, "default")) padrao_visto = 1;
+            else exigir(p, "case ou default", item);
+            exigir(p, ":", item);
+            while (!fim(p) && !aceita(p, "case") &&
+                   !aceita(p, "default") && !aceita(p, "}"))
+                filho(p, item, comando(p));
+            encerrar(p, item);
+            filho(p, no, item);
+            if (p->posicao == antes) consumir(p);
+        }
+        exigir(p, "}", no);
+    } else if (tomar(p, "try")) {
+        no = novo(p, NO_TRY);
+        filho(p, no, comando(p));
+        while (aceita(p, "on") || aceita(p, "catch")) {
+            NoSintatico *clausula = novo(p, NO_CASE);
+            if (tomar(p, "on")) filho(p, clausula, tipo(p));
+            if (tomar(p, "catch")) {
+                exigir(p, "(", clausula);
+                if (nome(p)) filho(p, clausula, folha(p, NO_NOME));
+                else exigir(p, "nome", clausula);
+                if (tomar(p, ",")) {
+                    if (nome(p)) filho(p, clausula, folha(p, NO_NOME));
+                    else exigir(p, "nome", clausula);
+                }
+                exigir(p, ")", clausula);
+            }
+            filho(p, clausula, comando(p));
+            encerrar(p, clausula);
+            filho(p, no, clausula);
+        }
+        if (tomar(p, "finally")) filho(p, no, comando(p));
+    } else if (tomar(p, "return")) {
+        no = novo(p, NO_RETORNO);
+        if (!aceita(p, ";")) filho(p, no, expressao(p, 1));
+        exigir(p, ";", no);
+    } else if (aceita(p, "break") || aceita(p, "continue") ||
+               aceita(p, "rethrow")) {
+        no = novo(p, NO_COMANDO);
+        consumir(p);
+        if (nome(p)) filho(p, no, folha(p, NO_NOME));
+        exigir(p, ";", no);
+    } else if (tomar(p, "yield")) {
+        no = novo(p, NO_COMANDO);
+        tomar(p, "*");
+        filho(p, no, expressao(p, 1));
+        exigir(p, ";", no);
+    } else if (tomar(p, "assert")) {
+        no = novo(p, NO_COMANDO);
+        filho(p, no, argumentos(p));
+        exigir(p, ";", no);
+    } else if (aceita(p, "var") || aceita(p, "final") ||
+               aceita(p, "const") || aceita(p, "late")) {
+        no = variavel(p, 0);
+    } else if (aceita(p, ";")) {
+        no = novo(p, NO_COMANDO);
+        consumir(p);
+    } else if (parece_funcao_local(p)) {
+        no = funcao_ou_membro(p, 0);
+    } else if (possivel_tipo(p) || parece_tipo_registro(p)) {
+        no = variavel(p, 1);
+    } else {
+        no = novo(p, NO_COMANDO);
+        filho(p, no, expressao(p, 1));
+        exigir(p, ";", no);
+    }
+    if (no && no->inicio > inicio->inicio) {
+        no->inicio = inicio->inicio;
+        no->linha = inicio->linha;
+    }
+    encerrar(p, no);
+    --p->profundidade;
     return no;
 }
 
 int analisar_sintatico(const unsigned char *entrada, size_t tamanho,
                       const ResultadoLexico *lexico, ResultadoSintatico *resultado) {
-    Parser p;
-    if (!resultado || !lexico || !lexico->quantidade_tokens || (!entrada && tamanho))
-        return 0;
+    Parser *p;
+    size_t i;
+    int fase = 0, cabecalho_visto = 0;
+    if (!resultado || !lexico || !lexico->quantidade_tokens ||
+        (!entrada && tamanho)) return 0;
     memset(resultado, 0, sizeof(*resultado));
-    p = (Parser){entrada, tamanho, lexico, resultado, 0, 0};
-    resultado->valido = lexico->quantidade_erros == 0;
-    while (strcmp(atual(&p)->tipo, "BOM") == 0 ||
-           strcmp(atual(&p)->tipo, "SCRIPT_TAG") == 0) consumir(&p);
-    resultado->raiz = novo_no(&p, NO_UNIDADE, 0, tamanho, 1);
-    if (!resultado->raiz) return 0;
-    if (lexico->quantidade_erros) resultado->raiz->recuperado = 1;
-    while (!fim(&p) && !p.sem_memoria) {
-        size_t antes = p.posicao;
-        if (nome(&p) || aceita(&p, "void")) {
-            filho(&p, resultado->raiz, funcao(&p));
-        } else {
-            const Token *t = atual(&p);
-            erro(&p, "declaracao superior", "Declaracao ainda nao implementada");
-            resultado->raiz->recuperado = 1;
-            filho(&p, resultado->raiz, novo_no(&p, NO_RECUPERADO,
-                  t->inicio, t->inicio + t->tamanho, t->linha));
-            consumir(&p);
+    p = calloc(1, sizeof(*p));
+    if (!p) return 0;
+    p->entrada = entrada;
+    p->tamanho = tamanho;
+    p->lexico = lexico;
+    p->resultado = resultado;
+    if (setjmp(p->falha_alocacao)) {
+        for (i = 0; i < p->quantidade_alocados; ++i) {
+            if (p->alocados[i]) {
+                free(p->alocados[i]->filhos);
+                free(p->alocados[i]);
+            }
         }
-        if (p.posicao == antes && !fim(&p)) consumir(&p);
+        free(p->alocados);
+        free(resultado->erros);
+        memset(resultado, 0, sizeof(*resultado));
+        free(p);
+        return 0;
     }
-    if (p.sem_memoria) { liberar_resultado_sintatico(resultado); return 0; }
+    resultado->valido = lexico->quantidade_erros == 0;
+    while (strcmp(atual(p)->tipo, "BOM") == 0 ||
+           strcmp(atual(p)->tipo, "SCRIPT_TAG") == 0) consumir(p);
+    resultado->raiz = novo(p, NO_UNIDADE);
+    resultado->raiz->inicio = 0;
+    resultado->raiz->fim = tamanho;
+    resultado->raiz->linha = 1;
+    if (lexico->quantidade_erros) resultado->raiz->recuperado = 1;
+    while (!fim(p)) {
+        size_t antes = p->posicao;
+        const Token *inicio = atual(p);
+        NoSintatico *no = declaracao(p, 0);
+        if (no->tipo == NO_DIRETIVA) {
+            int nivel = 2, cabecalho = 0;
+            for (i = antes; i < p->posicao; ++i) {
+                const Token *t = &lexico->tokens[i];
+                if (igual_token(p, t, "library")) {
+                    nivel = 0; cabecalho = 1; break;
+                }
+                if (igual_token(p, t, "import") || igual_token(p, t, "export")) {
+                    nivel = 1; break;
+                }
+                if (igual_token(p, t, "part")) {
+                    nivel = 2;
+                    if (i + 1 < p->posicao &&
+                        igual_token(p, &lexico->tokens[i + 1], "of")) {
+                        nivel = 0; cabecalho = 1;
+                    }
+                    break;
+                }
+            }
+            if (nivel < fase || (cabecalho && cabecalho_visto)) {
+                erro_em(p, inicio, "ordem de diretivas",
+                        "Diretiva fora de ordem");
+                no->recuperado = 1;
+            }
+            if (cabecalho) cabecalho_visto = 1;
+            if (nivel > fase) fase = nivel;
+        } else fase = 3;
+        filho(p, resultado->raiz, no);
+        if (p->posicao == antes && !fim(p)) consumir(p);
+    }
+    free(p->alocados);
+    free(p);
     return 1;
 }
 
