@@ -9,6 +9,7 @@ set(CMAKE_C_EXTENSIONS OFF)
 add_executable(leitor_arquivo_txt
     src/principal.c
     src/arquivo.c
+    src/lexico.c
 )
 
 target_include_directories(leitor_arquivo_txt PRIVATE include)
