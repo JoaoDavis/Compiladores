@@ -255,7 +255,7 @@ int analisar_lexico(const unsigned char *entrada, size_t tamanho, ResultadoLexic
 void liberar_resultado_lexico(ResultadoLexico *r) {
     free(r->tokens); free(r->erros); memset(r,0,sizeof(*r));
 }
-static void lexema(const unsigned char *s, size_t n) {
+void imprimir_lexema(const unsigned char *s, size_t n) {
     size_t i;
     for (i=0;i<n;++i) {
         unsigned c=s[i];
@@ -284,7 +284,7 @@ void imprimir_resultado_lexico(const unsigned char *entrada, const ResultadoLexi
     for (i=0;i<r->quantidade_tokens;++i) {
         const Token *t=&r->tokens[i];
         imprimir_linha(t->linha); printf(" | %s | ",t->tipo);
-        if (t->tamanho) lexema(entrada+t->inicio,t->tamanho);
+        if (t->tamanho) imprimir_lexema(entrada+t->inicio,t->tamanho);
         putchar('\n');
     }
     puts("\nLinha | Codigo | Lexema | Mensagem");
@@ -292,7 +292,7 @@ void imprimir_resultado_lexico(const unsigned char *entrada, const ResultadoLexi
     for (i=0;i<r->quantidade_erros;++i) {
         const ErroLexico *e=&r->erros[i];
         imprimir_linha(e->linha); printf(" | %s | ",e->codigo);
-        if (e->tamanho) lexema(entrada+e->inicio,e->tamanho);
+        if (e->tamanho) imprimir_lexema(entrada+e->inicio,e->tamanho);
         printf(" | %s\n",e->mensagem);
     }
 }

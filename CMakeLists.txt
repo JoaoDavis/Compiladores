@@ -10,6 +10,7 @@ add_executable(leitor_arquivo_txt
     src/principal.c
     src/arquivo.c
     src/lexico.c
+    src/sintatico.c
 )
 
 target_include_directories(leitor_arquivo_txt PRIVATE include)
@@ -18,4 +19,19 @@ if(MSVC)
     target_compile_options(leitor_arquivo_txt PRIVATE /W4)
 else()
     target_compile_options(leitor_arquivo_txt PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+
+include(CTest)
+if(BUILD_TESTING)
+    add_executable(teste_sintatico
+        tests/teste_sintatico.c
+        src/lexico.c
+        src/sintatico.c
+    )
+    target_include_directories(teste_sintatico PRIVATE include)
+    add_test(NAME sintatico_api COMMAND teste_sintatico)
+    add_test(NAME sintatico_cli COMMAND ${CMAKE_COMMAND}
+        -DPROGRAMA=$<TARGET_FILE:leitor_arquivo_txt>
+        -DPASTA=${CMAKE_CURRENT_BINARY_DIR}
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/teste_cli.cmake)
 endif()

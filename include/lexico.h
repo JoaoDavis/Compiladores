@@ -24,5 +24,6 @@ typedef struct {
 int analisar_lexico(const unsigned char *entrada, size_t tamanho, ResultadoLexico *resultado);
 void liberar_resultado_lexico(ResultadoLexico *resultado);
 void imprimir_resultado_lexico(const unsigned char *entrada, const ResultadoLexico *resultado);
+void imprimir_lexema(const unsigned char *entrada, size_t tamanho);
 
 #endif
