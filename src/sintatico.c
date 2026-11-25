@@ -539,7 +539,7 @@ static NoSintatico *fatia(Parser *p, TipoNoSintatico tipo,
     return no;
 }
 
-static int cifrado_escapado(const unsigned char *texto, size_t inicio, size_t posicao) {
+static int cifrao_escapado(const unsigned char *texto, size_t inicio, size_t posicao) {
     size_t barras = 0;
     while (posicao > inicio && texto[posicao - 1] == '\\') {
         --posicao;
@@ -580,7 +580,7 @@ static NoSintatico *segmento_string(Parser *p) {
             p->entrada[t->inicio] != 'R') {
             for (i = 0; i + 1 < t->tamanho; ++i) {
                 if (p->entrada[t->inicio + i] == '$' &&
-                    !cifrado_escapado(p->entrada, t->inicio, t->inicio + i) &&
+                    !cifrao_escapado(p->entrada, t->inicio, t->inicio + i) &&
                     p->entrada[t->inicio + i + 1] != '{' &&
                     ((p->entrada[t->inicio + i + 1] >= 'A' &&
                       p->entrada[t->inicio + i + 1] <= 'Z') ||
