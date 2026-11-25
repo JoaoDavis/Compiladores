@@ -539,6 +539,15 @@ static NoSintatico *fatia(Parser *p, TipoNoSintatico tipo,
     return no;
 }
 
+static int cifrado_escapado(const unsigned char *texto, size_t inicio, size_t posicao) {
+    size_t barras = 0;
+    while (posicao > inicio && texto[posicao - 1] == '\\') {
+        --posicao;
+        ++barras;
+    }
+    return barras % 2 != 0;
+}
+
 static NoSintatico *segmento_string(Parser *p) {
     if (!entrar(p)) return folha(p, NO_RECUPERADO);
     NoSintatico *no = novo(p, NO_STRING);
@@ -571,7 +580,7 @@ static NoSintatico *segmento_string(Parser *p) {
             p->entrada[t->inicio] != 'R') {
             for (i = 0; i + 1 < t->tamanho; ++i) {
                 if (p->entrada[t->inicio + i] == '$' &&
-                    (i == 0 || p->entrada[t->inicio + i - 1] != '\\') &&
+                    !cifrado_escapado(p->entrada, t->inicio, t->inicio + i) &&
                     p->entrada[t->inicio + i + 1] != '{' &&
                     ((p->entrada[t->inicio + i + 1] >= 'A' &&
                       p->entrada[t->inicio + i + 1] <= 'Z') ||
@@ -873,6 +882,9 @@ static int argumentos_tipo_em_seletor(Parser *p, int parametros) {
                 t = &p->lexico->tokens[i + 1];
                 seguinte.posicao = i + 1;
                 return (igual_token(p, t, "(") || igual_token(p, t, ".") ||
+                       igual_token(p, t, "?.") ||
+                       igual_token(p, t, "[") || igual_token(p, t, "!") ||
+                       igual_token(p, t, "..") || igual_token(p, t, "?..") ||
                        igual_token(p, t, ";") || igual_token(p, t, ",") ||
                        igual_token(p, t, ")") || igual_token(p, t, "]") ||
                        igual_token(p, t, "}") || igual_token(p, t, "?") ||
@@ -994,6 +1006,7 @@ static NoSintatico *continuar_expressao(Parser *p, NoSintatico *esq,
              (aceita(p, "?") && proximo(p, "[")) || aceita(p, "(") ||
              aceita(p, "!") || aceita(p, "++") || aceita(p, "--"))) break;
         if (aceita(p, "<") && 16 >= min_prec &&
+            !operador_no(p, esq, "++") && !operador_no(p, esq, "--") &&
             argumentos_tipo_em_seletor(p, 0)) {
             no = novo(p, NO_ACESSO);
             no->inicio = esq->inicio; no->linha = esq->linha;

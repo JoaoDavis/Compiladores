@@ -16,6 +16,7 @@ certifica conformidade integral da issue #5.
 | Strings adjacentes e registros constantes | API verifica interpolação em segmento adjacente e registros constantes; CLI verifica aceitação e rejeição de `const (a)` | Conferir demais alternativas, faixas e recuperação |
 | Símbolos e funções anônimas | API e CLI verificam `#void`, operadores de símbolo, gerador `sync*` e rejeitam `#=`, `sync =>` e `async* =>` | Outros operadores e formas genéricas, AST e faixas |
 | Seletores e atribuições compostas | API e CLI rejeitam `a.[b]`, seletor após incremento e atribuição composta a padrão | Demais alternativas e recuperação aninhada |
+| Seletores após argumentos de tipo | API verifica `f<T>[0]` e sua AST, acesso nulo, asserção e cascata; rejeita `a++<T>` | Demais ambiguidades entre genéricos e comparações |
 | Operadores de tipo | `is!`, `as` e rejeição de `as !T` | Tipos e operadores em todos os contextos, faixas e CLI |
 
 Cada linha pendente precisa ser desdobrada em casos válidos e inválidos e

@@ -279,6 +279,15 @@ static void verificar_matriz_precedencia(void) {
 }
 
 int main(void) {
+    verificar_familia("void f() { var s = 'x \\\\$nome'; }", 1, NO_INTERPOLACAO);
+    verificar_expressao("void f() { var x = a++ + b; }", "a++ + b",
+                       NO_OPERACAO, NO_OPERACAO, NO_NOME, "+");
+    verificar_familia("void f() { var x = f<T>[0]; }", 1, NO_ACESSO);
+    verificar_familia("void f() { var x = f<T>?.value; }", 1, NO_ACESSO);
+    verificar_familia("void f() { var x = f<T>!; var y = f<T>..save(); }", 1, NO_CASCATA);
+    verificar_expressao("void f() { var x = f<T>[0]; }", "f<T>[0]",
+                       NO_ACESSO, NO_ACESSO, NO_LITERAL, "[");
+    verificar_familia("void f() { a++<T>; print(1); }", 0, NO_CHAMADA);
     verificar_familia("void f() { (a) += b; print(1); }", 0, NO_CHAMADA);
     verificar_familia("void f() { [a, b] += c; print(1); }", 0, NO_CHAMADA);
     verificar_familia("void f() { var x = () sync => 1; print(1); }", 0, NO_CHAMADA);
