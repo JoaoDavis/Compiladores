@@ -1,4 +1,24 @@
 set(entrada "${PASTA}/teste_cli.dart")
+set(operadores "*" "/" "~/" "%" "+" "-" "<<" ">>" ">>>"
+    "&" "^" "|" "<" ">" "<=" ">=" "==" "!=" "&&" "||" "??"
+    "=" "*=" "/=" "~/=" "%=" "+=" "-=" "<<=" ">>=" ">>>="
+    "&=" "^=" "|=" "??=")
+foreach(operador IN LISTS operadores)
+    file(WRITE "${entrada}" "void f() { a ${operador} b; }")
+    execute_process(COMMAND "${PROGRAMA}" "${entrada}"
+        RESULT_VARIABLE status OUTPUT_VARIABLE saida)
+    if(NOT status EQUAL 0 OR NOT saida MATCHES "Resultado: sintaxe valida")
+        message(FATAL_ERROR "CLI rejeitou operador ${operador}: ${saida}")
+    endif()
+    file(WRITE "${entrada}" "void f() { a ${operador} ; print(1); }")
+    execute_process(COMMAND "${PROGRAMA}" "${entrada}"
+        RESULT_VARIABLE status OUTPUT_VARIABLE saida)
+    if(NOT status EQUAL 0 OR NOT saida MATCHES "Expressao esperada"
+       OR NOT saida MATCHES "Resultado: sintaxe invalida")
+        message(FATAL_ERROR "CLI aceitou operando ausente para ${operador}: ${saida}")
+    endif()
+endforeach()
+
 file(WRITE "${entrada}" "void main() { new C; print(1); }")
 execute_process(COMMAND "${PROGRAMA}" "${entrada}"
     RESULT_VARIABLE status OUTPUT_VARIABLE saida)

@@ -78,6 +78,7 @@ static void verificar_expressao(const char *fonte, const char *trecho,
     VERIFICAR(analisar_lexico((const unsigned char *)fonte, strlen(fonte), &lexico));
     VERIFICAR(analisar_sintatico((const unsigned char *)fonte, strlen(fonte),
                                 &lexico, &sintatico));
+    if (!sintatico.valido) fprintf(stderr, "Expressao invalida: %s\n", fonte);
     VERIFICAR(sintatico.valido);
     no = procurar_faixa(sintatico.raiz, raiz, (size_t)(inicio - fonte),
                        (size_t)(inicio - fonte) + strlen(trecho));
@@ -183,7 +184,54 @@ static void verificar_instanciacao(void) {
     liberar_resultado_lexico(&lexico);
 }
 
+static void verificar_throw(void) {
+    const char *fonte = "void f() { var x = throw a + b; }";
+    const char *trecho = strstr(fonte, "throw a + b");
+    ResultadoLexico lexico;
+    ResultadoSintatico sintatico;
+    const NoSintatico *no;
+    VERIFICAR(analisar_lexico((const unsigned char *)fonte, strlen(fonte), &lexico));
+    VERIFICAR(analisar_sintatico((const unsigned char *)fonte, strlen(fonte), &lexico, &sintatico));
+    VERIFICAR(sintatico.valido);
+    no = procurar_faixa(sintatico.raiz, NO_OPERACAO, (size_t)(trecho - fonte),
+                        (size_t)(trecho - fonte) + strlen("throw a + b"));
+    VERIFICAR(no && no->quantidade_filhos == 1 && no->filhos[0]->tipo == NO_OPERACAO);
+    VERIFICAR(no->operador_fim - no->operador_inicio == 5);
+    liberar_resultado_sintatico(&sintatico);
+    liberar_resultado_lexico(&lexico);
+}
+
+static void verificar_operadores_binarios(void) {
+    static const char *const operadores[] = {
+        "*", "/", "~/", "%", "+", "-", "<<", ">>", ">>>",
+        "&", "^", "|", "<", ">", "<=", ">=", "==", "!=",
+        "&&", "||", "??", "=", "*=", "/=", "~/=", "%=", "+=",
+        "-=", "<<=", ">>=", ">>>=", "&=", "^=", "|=", "?" "?="
+    };
+    size_t i;
+    for (i = 0; i < sizeof(operadores) / sizeof(operadores[0]); ++i) {
+        char fonte[128], trecho[64];
+        TipoNoSintatico tipo = i >= 21 ? NO_ATRIBUICAO : NO_OPERACAO;
+        snprintf(trecho, sizeof(trecho), "a %s b", operadores[i]);
+        snprintf(fonte, sizeof(fonte), "void f() { %s; }", trecho);
+        verificar_expressao(fonte, trecho, tipo, NO_NOME, NO_NOME, operadores[i]);
+        snprintf(fonte, sizeof(fonte), "void f() { a %s ; print(1); }", operadores[i]);
+        verificar_familia(fonte, 0, NO_CHAMADA);
+    }
+}
+
 int main(void) {
+    verificar_operadores_binarios();
+    verificar_throw();
+    verificar_familia("void f() { 1++; print(1); }", 0, NO_CHAMADA);
+    verificar_familia("void f() { ++1; print(1); }", 0, NO_CHAMADA);
+    verificar_familia("void f() { ++x; obj.x--; }", 1, NO_OPERACAO);
+    verificar_familia("void f() { var x = a + throw b; print(1); }", 0, NO_CHAMADA);
+    verificar_familia("void f() { a ? b..x : c; print(1); }", 0, NO_CHAMADA);
+    verificar_familia("void f() { a ? (b..x) : c; }", 1, NO_CONDICIONAL);
+    verificar_familia("void f() { var x = a as !T; print(1); }", 0, NO_CHAMADA);
+    verificar_expressao("void f() { a as T; }", "a as T",
+                       NO_OPERACAO, NO_NOME, NO_TIPO, "as");
     verificar_instanciacao();
     verificar_familia("void f() { new C; print(1); }", 0, NO_CHAMADA);
     verificar_familia("void f() { var x = const C; print(1); }", 0, NO_CHAMADA);

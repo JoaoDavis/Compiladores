@@ -578,6 +578,8 @@ static NoSintatico *string_literal(Parser *p) {
     return no;
 }
 
+static int atribuivel(const NoSintatico *no);
+
 static NoSintatico *primaria(Parser *p) {
     NoSintatico *no;
     if (!entrar(p)) return folha(p, NO_RECUPERADO);
@@ -707,8 +709,16 @@ static NoSintatico *primaria(Parser *p) {
                aceita(p, "throw")) {
         no = novo(p, NO_OPERACAO);
         marcar_operador(p, no);
-        consumir(p);
-        filho(p, no, expressao(p, 15));
+        {
+            int lancamento = aceita(p, "throw");
+            int incremento = aceita(p, "++") || aceita(p, "--");
+            consumir(p);
+            filho(p, no, expressao(p, lancamento ? 1 : 15));
+            if (incremento && no->quantidade_filhos && !atribuivel(no->filhos[0])) {
+                erro(p, "expressao atribuivel", "Operando de incremento invalido");
+                no->recuperado = 1;
+            }
+        }
         encerrar(p, no);
     } else {
         no = novo(p, NO_RECUPERADO);
@@ -896,6 +906,10 @@ static NoSintatico *continuar_expressao(Parser *p, NoSintatico *esq,
                    16 >= min_prec) {
             no = novo(p, NO_OPERACAO);
             no->inicio = esq->inicio; no->linha = esq->linha;
+            if (!aceita(p, "!") && !atribuivel(esq)) {
+                erro(p, "expressao atribuivel", "Operando de incremento invalido");
+                no->recuperado = 1;
+            }
             filho(p, no, esq);
             marcar_operador(p, no);
             consumir(p);
@@ -905,7 +919,9 @@ static NoSintatico *continuar_expressao(Parser *p, NoSintatico *esq,
             filho(p, no, esq);
             marcar_operador(p, no);
             consumir(p);
+            ++p->sem_cascata;
             filho(p, no, expressao(p, 1));
+            --p->sem_cascata;
             exigir(p, ":", no);
             filho(p, no, expressao(p, 3));
         } else if ((aceita(p, "..") || aceita(p, "?..")) &&
@@ -944,7 +960,6 @@ static NoSintatico *continuar_expressao(Parser *p, NoSintatico *esq,
             } else consumir(p);
             if (operador_tipo) {
                 int anterior = p->tipo_em_expressao;
-                tomar(p, "!");
                 p->tipo_em_expressao = 1;
                 filho(p, no, tipo(p));
                 p->tipo_em_expressao = anterior;
@@ -957,7 +972,13 @@ static NoSintatico *continuar_expressao(Parser *p, NoSintatico *esq,
 }
 
 static NoSintatico *expressao(Parser *p, int min_prec) {
-    return continuar_expressao(p, primaria(p), min_prec);
+    int throw_invalido = aceita(p, "throw") && min_prec > 3;
+    NoSintatico *no;
+    if (throw_invalido)
+        erro(p, "expressao entre parenteses", "Throw nao permitido neste operando");
+    no = primaria(p);
+    if (throw_invalido && no) no->recuperado = 1;
+    return continuar_expressao(p, no, min_prec);
 }
 
 static NoSintatico *padrao(Parser *p) {
@@ -1076,8 +1097,37 @@ static int possivel_tipo(Parser *p) {
             return igual_token(p, depois, "=") || igual_token(p, depois, ";") ||
                    igual_token(p, depois, ",") || igual_token(p, depois, "(");
         }
+        if (igual_token(p, t, "<")) {
+            size_t i;
+            int nivel = 0;
+            for (i = p->posicao + 1; i < p->lexico->quantidade_tokens; ++i) {
+                const Token *parte = &p->lexico->tokens[i];
+                size_t j;
+                if (igual_token(p, parte, "<")) ++nivel;
+                else if (parte->tamanho && parte->inicio < p->tamanho &&
+                         p->entrada[parte->inicio] == '>') {
+                    for (j = 0; j < parte->tamanho &&
+                         p->entrada[parte->inicio + j] == '>'; ++j) --nivel;
+                    if (nivel <= 0) {
+                        if (nivel != 0 || j != parte->tamanho ||
+                            i + 1 >= p->lexico->quantidade_tokens) return 0;
+                        q.posicao = i + 1;
+                        if (aceita(&q, "?")) consumir(&q);
+                        return nome(&q);
+                    }
+                } else if (igual_token(p, parte, ";") ||
+                           igual_token(p, parte, "=")) return 0;
+            }
+            return 0;
+        }
+        if (igual_token(p, t, "as")) {
+            consumir(&q);
+            consumir(&q);
+            if (nome(&q) || aceita(&q, "(")) return 0;
+        }
+        q = *p;
         consumir(&q);
-        return nome(&q) || igual_token(p, t, "<") ||
+        return nome(&q) ||
                igual_token(p, t, "Function") ||
                igual_token(p, t, "get") || igual_token(p, t, "set") ||
                igual_token(p, t, "operator");
