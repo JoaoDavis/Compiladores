@@ -589,9 +589,15 @@ static NoSintatico *string_literal(Parser *p) {
     return no;
 }
 
-static int atribuivel(const NoSintatico *no);
-static int atribuivel_incremento(const NoSintatico *no) {
-    return no && (no->tipo == NO_NOME || no->tipo == NO_ACESSO);
+static int atribuivel(const Parser *p, const NoSintatico *no);
+static int atribuivel_incremento(const Parser *p, const NoSintatico *no) {
+    if (!no) return 0;
+    if (no->tipo == NO_ACESSO) return 1;
+    if (no->tipo != NO_NOME) return 0;
+    return !((no->fim - no->inicio == 4 &&
+              memcmp(p->entrada + no->inicio, "this", 4) == 0) ||
+             (no->fim - no->inicio == 5 &&
+              memcmp(p->entrada + no->inicio, "super", 5) == 0));
 }
 
 static NoSintatico *primaria(Parser *p) {
@@ -729,7 +735,7 @@ static NoSintatico *primaria(Parser *p) {
             consumir(p);
             filho(p, no, expressao(p, lancamento ? 1 : 15));
             if (incremento && no->quantidade_filhos &&
-                !atribuivel_incremento(no->filhos[0])) {
+                !atribuivel_incremento(p, no->filhos[0])) {
                 erro(p, "expressao atribuivel", "Operando de incremento invalido");
                 no->recuperado = 1;
             }
@@ -844,12 +850,12 @@ static int argumentos_tipo_em_padrao(Parser *p) {
     return 0;
 }
 
-static int atribuivel(const NoSintatico *no) {
+static int atribuivel(const Parser *p, const NoSintatico *no) {
     if (!no) return 0;
-    if (no->tipo == NO_NOME || no->tipo == NO_ACESSO ||
-        no->tipo == NO_REGISTRO || no->tipo == NO_COLECAO) return 1;
+    if (atribuivel_incremento(p, no) || no->tipo == NO_REGISTRO ||
+        no->tipo == NO_COLECAO) return 1;
     if (no->tipo == NO_EXPRESSAO && no->quantidade_filhos == 1)
-        return atribuivel(no->filhos[0]);
+        return atribuivel(p, no->filhos[0]);
     return 0;
 }
 
@@ -879,6 +885,10 @@ static NoSintatico *secao_cascata(Parser *p) {
     seletor = continuar_expressao(p, seletor, 16);
     if (precedencia(p) == 1) {
         NoSintatico *atribuicao = novo(p, NO_ATRIBUICAO);
+        if (!atribuivel_incremento(p, seletor)) {
+            erro(p, "seletor atribuivel", "Lado esquerdo invalido");
+            atribuicao->recuperado = 1;
+        }
         atribuicao->inicio = seletor->inicio;
         atribuicao->linha = seletor->linha;
         filho(p, atribuicao, seletor);
@@ -966,7 +976,7 @@ static NoSintatico *continuar_expressao(Parser *p, NoSintatico *esq,
                    16 >= min_prec) {
             no = novo(p, NO_OPERACAO);
             no->inicio = esq->inicio; no->linha = esq->linha;
-            if (!aceita(p, "!") && !atribuivel_incremento(esq)) {
+            if (!aceita(p, "!") && !atribuivel_incremento(p, esq)) {
                 erro(p, "expressao atribuivel", "Operando de incremento invalido");
                 no->recuperado = 1;
             }
@@ -1007,7 +1017,7 @@ static NoSintatico *continuar_expressao(Parser *p, NoSintatico *esq,
                      "Operador nao associativo repetido");
                 no->recuperado = 1;
             }
-            if (prec == 1 && !atribuivel(esq)) {
+            if (prec == 1 && !atribuivel(p, esq)) {
                 erro(p, "expressao atribuivel", "Lado esquerdo invalido");
                 no->recuperado = 1;
             }

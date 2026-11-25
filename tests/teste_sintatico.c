@@ -236,13 +236,39 @@ static void verificar_operadores_binarios(void) {
     }
 }
 
+static void verificar_matriz_precedencia(void) {
+    static const char *const operadores[] = {
+        "??", "||", "&&", "==", "<", "|", "^", "&", "<<", "+", "*"
+    };
+    size_t i, j;
+    for (i = 0; i < sizeof(operadores) / sizeof(operadores[0]); ++i) {
+        for (j = 0; j < sizeof(operadores) / sizeof(operadores[0]); ++j) {
+            char fonte[128], trecho[64];
+            if (i == j && (i == 3 || i == 4)) continue;
+            snprintf(trecho, sizeof(trecho), "a %s b %s c", operadores[i], operadores[j]);
+            snprintf(fonte, sizeof(fonte), "void f() { var x = %s; }", trecho);
+            if (i < j)
+                verificar_expressao(fonte, trecho, NO_OPERACAO, NO_NOME,
+                                   NO_OPERACAO, operadores[i]);
+            else
+                verificar_expressao(fonte, trecho, NO_OPERACAO, NO_OPERACAO,
+                                   NO_NOME, operadores[j]);
+        }
+    }
+}
+
 int main(void) {
+    verificar_matriz_precedencia();
     verificar_condicional_com_atribuicao();
     verificar_operadores_binarios();
     verificar_throw();
     verificar_familia("void f() { 1++; print(1); }", 0, NO_CHAMADA);
     verificar_familia("void f() { ++1; print(1); }", 0, NO_CHAMADA);
     verificar_familia("void f() { ++[a]; print(1); }", 0, NO_CHAMADA);
+    verificar_familia("void f() { this = 1; print(1); }", 0, NO_CHAMADA);
+    verificar_familia("void f() { ++this; print(1); }", 0, NO_CHAMADA);
+    verificar_familia("void f() { obj..method() = 1; print(1); }", 0, NO_CHAMADA);
+    verificar_familia("void f() { f<int> = 1; print(1); }", 0, NO_CHAMADA);
     verificar_familia("void f() { (a,b)++; print(1); }", 0, NO_CHAMADA);
     verificar_familia("void f() { ++(a); print(1); }", 0, NO_CHAMADA);
     verificar_familia("void f() { ++x; obj.x--; }", 1, NO_OPERACAO);
@@ -253,6 +279,22 @@ int main(void) {
     verificar_familia("void f() { var x = f<> + 1; print(1); }", 0, NO_CHAMADA);
     verificar_expressao("void f() { a as T; }", "a as T",
                        NO_OPERACAO, NO_NOME, NO_TIPO, "as");
+    verificar_expressao("void f() { a + b * c; }", "a + b * c",
+                       NO_OPERACAO, NO_NOME, NO_OPERACAO, "+");
+    verificar_expressao("void f() { a * b + c; }", "a * b + c",
+                       NO_OPERACAO, NO_OPERACAO, NO_NOME, "+");
+    verificar_expressao("void f() { a - b - c; }", "a - b - c",
+                       NO_OPERACAO, NO_OPERACAO, NO_NOME, "-");
+    verificar_expressao("void f() { a ?? b || c; }", "a ?? b || c",
+                       NO_OPERACAO, NO_NOME, NO_OPERACAO, "??");
+    verificar_expressao("void f() { a || b && c; }", "a || b && c",
+                       NO_OPERACAO, NO_NOME, NO_OPERACAO, "||");
+    verificar_expressao("void f() { a & b << c; }", "a & b << c",
+                       NO_OPERACAO, NO_NOME, NO_OPERACAO, "&");
+    verificar_expressao("void f() { a.b = c; }", "a.b = c",
+                       NO_ATRIBUICAO, NO_ACESSO, NO_NOME, "=");
+    verificar_expressao("void f() { a[i] = f(b); }", "a[i] = f(b)",
+                       NO_ATRIBUICAO, NO_ACESSO, NO_CHAMADA, "=");
     verificar_expressao("void f() { var x = f<int> + 1; }", "f<int> + 1",
                        NO_OPERACAO, NO_ACESSO, NO_LITERAL, "+");
     verificar_expressao("void f() { var x = a < b && c > -d; }",

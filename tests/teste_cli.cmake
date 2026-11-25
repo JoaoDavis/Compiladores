@@ -19,6 +19,15 @@ foreach(operador IN LISTS operadores)
     endif()
 endforeach()
 
+foreach(expressao "this = 1" "++this" "obj..method() = 1")
+    file(WRITE "${entrada}" "void f() { ${expressao}; print(1); }")
+    execute_process(COMMAND "${PROGRAMA}" "${entrada}"
+        RESULT_VARIABLE status OUTPUT_VARIABLE saida)
+    if(NOT status EQUAL 0 OR NOT saida MATCHES "Resultado: sintaxe invalida")
+        message(FATAL_ERROR "CLI aceitou alvo invalido ${expressao}: ${saida}")
+    endif()
+endforeach()
+
 file(WRITE "${entrada}"
     "void f() { var x = f<int> + 1; var y = a < b && c > -d; }")
 execute_process(COMMAND "${PROGRAMA}" "${entrada}"
