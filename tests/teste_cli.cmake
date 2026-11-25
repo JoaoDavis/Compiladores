@@ -1,4 +1,16 @@
 set(entrada "${PASTA}/teste_cli.dart")
+file(WRITE "${entrada}" "typedef F = int Function(String x, {required int count}); typedef R = (int x, {String name});")
+execute_process(COMMAND "${PROGRAMA}" "${entrada}" RESULT_VARIABLE status OUTPUT_VARIABLE saida)
+if(NOT status EQUAL 0 OR NOT saida MATCHES "Resultado: sintaxe valida")
+    message(FATAL_ERROR "CLI rejeitou tipos de funcao e registro: ${saida}")
+endif()
+
+file(WRITE "${entrada}" "typedef F = int Function({required int}); void ok() {}")
+execute_process(COMMAND "${PROGRAMA}" "${entrada}" RESULT_VARIABLE status OUTPUT_VARIABLE saida)
+if(NOT status EQUAL 0 OR NOT saida MATCHES "Resultado: sintaxe invalida")
+    message(FATAL_ERROR "CLI aceitou parametro nomeado sem nome: ${saida}")
+endif()
+
 set(operadores "*" "/" "~/" "%" "+" "-" "<<" ">>" ">>>"
     "&" "^" "|" "<" ">" "<=" ">=" "==" "!=" "&&" "||" "??"
     "=" "*=" "/=" "~/=" "%=" "+=" "-=" "<<=" ">>=" ">>>="

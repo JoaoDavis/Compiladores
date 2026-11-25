@@ -67,6 +67,27 @@ static const NoSintatico *procurar_faixa(const NoSintatico *no,
     return NULL;
 }
 
+static void verificar_faixas_tipos_declarados(void) {
+    const char *fonte = "typedef F = int Function(String x, {required int count}); typedef R = (int x, {String name});";
+    const char *tipos[] = {"int Function(String x, {required int count})", "(int x, {String name})"};
+    ResultadoLexico lexico;
+    ResultadoSintatico sintatico;
+    size_t i;
+    VERIFICAR(analisar_lexico((const unsigned char *)fonte, strlen(fonte), &lexico));
+    VERIFICAR(analisar_sintatico((const unsigned char *)fonte, strlen(fonte), &lexico, &sintatico));
+    VERIFICAR(sintatico.valido);
+    for (i = 0; i < sizeof(tipos) / sizeof(tipos[0]); ++i) {
+        const char *inicio = strstr(fonte, tipos[i]);
+        const NoSintatico *no;
+        VERIFICAR(inicio);
+        no = procurar_faixa(sintatico.raiz, NO_TIPO, (size_t)(inicio - fonte),
+                            (size_t)(inicio - fonte) + strlen(tipos[i]));
+        VERIFICAR(no && no->quantidade_filhos >= 2 && !no->recuperado);
+    }
+    liberar_resultado_sintatico(&sintatico);
+    liberar_resultado_lexico(&lexico);
+}
+
 static void verificar_expressao(const char *fonte, const char *trecho,
                                TipoNoSintatico raiz, TipoNoSintatico esquerda,
                                TipoNoSintatico direita, const char *operador) {
@@ -258,6 +279,7 @@ static void verificar_matriz_precedencia(void) {
 }
 
 int main(void) {
+    verificar_faixas_tipos_declarados();
     verificar_matriz_precedencia();
     verificar_condicional_com_atribuicao();
     verificar_operadores_binarios();
@@ -396,6 +418,10 @@ int main(void) {
     verificar_familia("extension type const Id(int value) {}", 1, NO_EXTENSAO);
     verificar_familia("extension type Id.named(int value) {}", 1, NO_EXTENSAO);
     verificar_familia("typedef F = int Function(String x);", 1, NO_TYPEDEF);
+    verificar_familia("typedef F = int Function(String x, {required int count});", 1, NO_TYPEDEF);
+    verificar_familia("typedef R = (int x, {String name});", 1, NO_TYPEDEF);
+    verificar_familia("typedef F = int Function(String, [int?]);", 1, NO_TYPEDEF);
+    verificar_familia("typedef F = int Function({required int}); void ok() {}", 0, NO_FUNCAO);
     verificar_familia("void f(@deprecated final int x, {required void callback(int y)}) {}",
                      1, NO_PARAMETRO);
     verificar_familia("void f(void callback<T>(T value)) {}", 1, NO_PARAMETRO);

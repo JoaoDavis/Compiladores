@@ -356,10 +356,14 @@ static NoSintatico *tipo(Parser *p) {
                 while (!fim(p) && !aceita(p, "}")) {
                     filho(p, no, tipo(p));
                     if (nome(p)) filho(p, no, folha(p, NO_NOME));
+                    else exigir(p, "nome", no);
                     if (!tomar(p, ",")) break;
                 }
                 exigir(p, "}", no);
-            } else filho(p, no, tipo(p));
+            } else {
+                filho(p, no, tipo(p));
+                if (nome(p)) filho(p, no, folha(p, NO_NOME));
+            }
             if (!tomar(p, ",")) break;
         }
         exigir(p, ")", no);
@@ -386,9 +390,22 @@ static NoSintatico *tipo(Parser *p) {
         consumir(p);
     if (tomar(p, "Function")) {
         if (aceita(p, "<")) filho(p, no, lista_tipos(p, "<", ">"));
-        if (aceita(p, "(")) {
-            consumir(p);
+        if (exigir(p, "(", no)) {
             while (!fim(p) && !aceita(p, ")")) {
+                if (aceita(p, "{") || aceita(p, "[")) {
+                    int nomeados = aceita(p, "{");
+                    const char *fecha = nomeados ? "}" : "]";
+                    consumir(p);
+                    do {
+                        if (nomeados) tomar(p, "required");
+                        filho(p, no, tipo(p));
+                        if (nome(p)) filho(p, no, folha(p, NO_NOME));
+                        else if (nomeados) exigir(p, "nome", no);
+                        if (!tomar(p, ",")) break;
+                    } while (!fim(p) && !aceita(p, fecha));
+                    exigir(p, fecha, no);
+                    break;
+                }
                 filho(p, no, tipo(p));
                 if (nome(p)) filho(p, no, folha(p, NO_NOME));
                 if (!tomar(p, ",")) break;
