@@ -20,6 +20,13 @@ certifica conformidade integral da issue #5.
 | Atribuição de padrões | API verifica padrões de lista, mapa, registro e objeto, inclusive tipo qualificado, argumentos de função e campo abreviado; CLI verifica padrão de objeto | Outras alternativas de padrão, erros e faixas aninhadas |
 | Operadores de tipo | `is!`, `as` e rejeição de `as !T` | Tipos e operadores em todos os contextos, faixas e CLI |
 | Unários e `super` | API verifica precedência de prefixos e pós-fixos, operandos ausentes e formas válidas e inválidas de `super`; CLI cobre várias formas inválidas | Todas as combinações com seletores e contextos |
+| `await` e `yield` contextuais | API e CLI verificam nomes em corpos síncronos, rejeição em corpos assíncronos e restauração em funções aninhadas; o parser ANTLR gerado de `Dart.g` confirma `await - a`, `await()`, `await[0]`, `await[0] = v`, `await[0]++` e `yield * a` | Outras ambiguidades e faixas com seletores aninhados |
+
+Foi executada uma comparação adicional de validade de 1.233 combinações de
+operadores, atribuições, seletores, símbolos, coleções, registros, funções e padrões contra o parser ANTLR 4.9.3 gerado da
+gramática fixada; após as correções, não houve divergências nesse conjunto.
+O [procedimento de reprodução](../tools/conformidade/README.md) e o corpus estão
+versionados. Essa amostra não substitui a matriz completa nem a verificação da AST.
 
 Cada linha pendente precisa ser desdobrada em casos válidos e inválidos e
 confrontada com a gramática antes de considerar a cobertura completa.

@@ -18,6 +18,7 @@ typedef struct {
     int tipo_em_expressao;
     int sem_cascata;
     int super_unario;
+    int contexto_async;
     jmp_buf falha_alocacao;
     NoSintatico **alocados;
     size_t quantidade_alocados, capacidade_alocados;
@@ -55,10 +56,10 @@ static int nome(const Parser *p) {
         "assert", "break", "case", "catch", "class", "const", "continue",
         "default", "do", "else", "enum", "extends", "final", "finally",
         "for", "if", "in", "is", "new", "rethrow", "return", "super",
-        "switch", "this", "throw", "try", "var", "void", "while", "with",
-        "await", "yield", NULL
+        "switch", "this", "throw", "try", "var", "void", "while", "with", NULL
     };
     size_t i;
+    if (aceita(p, "await") || aceita(p, "yield")) return !p->contexto_async;
     if (strcmp(t->tipo, "IDENTIFICADOR") == 0) return 1;
     if (strcmp(t->tipo, "PALAVRA_RESERVADA") != 0) return 0;
     for (i = 0; fixas[i]; ++i)
@@ -642,9 +643,11 @@ static NoSintatico *string_literal(Parser *p) {
 }
 
 static void corpo_funcao_anonima(Parser *p, NoSintatico *no) {
+    int contexto_anterior = p->contexto_async;
     int assincrona = tomar(p, "async");
     int sincrona = !assincrona && tomar(p, "sync");
     int geradora = (assincrona || sincrona) && tomar(p, "*");
+    p->contexto_async = assincrona || sincrona;
     if (sincrona && !geradora) {
         erro(p, "*", "Gerador sincrono exige asterisco");
         no->recuperado = 1;
@@ -657,18 +660,73 @@ static void corpo_funcao_anonima(Parser *p, NoSintatico *no) {
         filho(p, no, expressao(p, 1));
     } else if (aceita(p, "{")) filho(p, no, comando(p));
     else exigir(p, "corpo de funcao", no);
+    p->contexto_async = contexto_anterior;
 }
 
 static int atribuivel_incremento(const Parser *p, const NoSintatico *no) {
     if (!no) return 0;
-    if (no->tipo == NO_ACESSO)
+    if (no->tipo == NO_ACESSO) {
+        const NoSintatico *ultimo = no->quantidade_filhos ?
+            no->filhos[no->quantidade_filhos - 1] : NULL;
+        if (ultimo && ultimo->tipo == NO_NOME && ultimo->fim - ultimo->inicio == 3 &&
+            memcmp(p->entrada + ultimo->inicio, "new", 3) == 0) return 0;
         return no->operador_inicio < p->tamanho &&
                p->entrada[no->operador_inicio] != '<';
+    }
     if (no->tipo != NO_NOME) return 0;
     return !((no->fim - no->inicio == 4 &&
               memcmp(p->entrada + no->inicio, "this", 4) == 0) ||
              (no->fim - no->inicio == 5 &&
               memcmp(p->entrada + no->inicio, "super", 5) == 0));
+}
+
+static int seletor_palavra_atribuivel(Parser q) {
+    while (aceita(&q, "(") || aceita(&q, "[")) {
+        const char *abertura = aceita(&q, "(") ? "(" : "[";
+        const char *fecho = aceita(&q, "(") ? ")" : "]";
+        unsigned nivel = 0;
+        do {
+            if (aceita(&q, abertura)) ++nivel;
+            else if (aceita(&q, fecho)) --nivel;
+            consumir(&q);
+        } while (nivel && !fim(&q));
+        if (nivel) return 0;
+        while (aceita(&q, ".") || aceita(&q, "?.")) {
+            consumir(&q);
+            if (!nome(&q)) return 0;
+            consumir(&q);
+        }
+    }
+    return precedencia(&q) == 1 || aceita(&q, "++") || aceita(&q, "--");
+}
+
+static int inicia_unario(Parser *p) {
+    return literal(p) || nome(p) || aceita(p, "this") || aceita(p, "super") ||
+           aceita(p, "new") || aceita(p, "const") || aceita(p, "switch") ||
+           aceita(p, "(") || aceita(p, "[") || aceita(p, "{") || aceita(p, "<") ||
+           aceita(p, "#") || aceita(p, "-") || aceita(p, "~") || aceita(p, "!") ||
+           aceita(p, "++") || aceita(p, "--") || aceita(p, "await");
+}
+
+static int palavra_async_como_nome(Parser *p) {
+    Parser q = *p;
+    if ((!aceita(p, "await") && !aceita(p, "yield")) || p->contexto_async) return 0;
+    if (aceita(p, "yield") && proximo(p, "*")) return 0;
+    consumir(&q);
+    if (aceita(p, "await") && aceita(&q, "-")) return 0;
+    if (aceita(p, "await") && (aceita(&q, "!") || aceita(&q, "++") || aceita(&q, "--"))) {
+        Parser seguinte = q;
+        consumir(&seguinte);
+        if (inicia_unario(&seguinte)) return 0;
+    }
+    if (aceita(&q, "(") || aceita(&q, "["))
+        return seletor_palavra_atribuivel(q);
+    return fim(&q) || aceita(&q, ";") || aceita(&q, ",") ||
+           aceita(&q, ")") || aceita(&q, "]") || aceita(&q, "}") ||
+           aceita(&q, "(") || aceita(&q, "[") || aceita(&q, "++") || aceita(&q, "--") ||
+           aceita(&q, ":") || aceita(&q, ".") || aceita(&q, "?.") ||
+           aceita(&q, "..") || aceita(&q, "?..") ||
+           aceita(&q, "?") || aceita(&q, "!") || precedencia(&q) > 0;
 }
 
 static NoSintatico *primaria(Parser *p) {
@@ -800,7 +858,8 @@ static NoSintatico *primaria(Parser *p) {
         }
         exigir(p, "}", no);
         encerrar(p, no);
-    } else if (nome(p) || aceita(p, "this") || aceita(p, "super")) {
+    } else if ((nome(p) && (!aceita(p, "await") || palavra_async_como_nome(p))) ||
+               aceita(p, "this") || aceita(p, "super")) {
         no = folha(p, NO_NOME);
     } else if (aceita(p, "!") || aceita(p, "~") || aceita(p, "-") ||
                aceita(p, "++") || aceita(p, "--") || aceita(p, "await") ||
@@ -898,6 +957,9 @@ static int argumentos_tipo_em_seletor(Parser *p, int parametros) {
                     i + 1 >= p->lexico->quantidade_tokens) return 0;
                 t = &p->lexico->tokens[i + 1];
                 seguinte.posicao = i + 1;
+                if (parametros)
+                    return igual_token(p, t, "(") &&
+                           lista_tipos_termina_em(p, i + 1, parametros);
                 return (igual_token(p, t, "(") || igual_token(p, t, ".") ||
                        igual_token(p, t, "?.") ||
                        igual_token(p, t, "[") || igual_token(p, t, "!") ||
@@ -1052,6 +1114,10 @@ static NoSintatico *continuar_expressao(Parser *p, NoSintatico *esq,
             filho(p, no, esq);
             marcar_operador(p, no);
             filho(p, no, lista_tipos_com_limites(p, "<", ">", 0));
+            if (no_super(p, esq) && !aceita(p, "(")) {
+                erro(p, "argumentos", "Super generico exige chamada");
+                no->recuperado = 1;
+            }
             if (aceita(p, "(")) {
                 no->tipo = NO_CHAMADA;
                 marcar_operador(p, no);
@@ -1261,8 +1327,9 @@ static int inicia_padrao_objeto(Parser *p, size_t *abertura) {
     return 0;
 }
 
-static NoSintatico *padrao_primario(Parser *p) {
+static NoSintatico *padrao_primario(Parser *p, int permitir_sufixo) {
     NoSintatico *no = novo(p, NO_PADRAO);
+    int relacional = 0;
     if (tomar(p, "var") || tomar(p, "final")) { }
     if (aceita(p, "[") || aceita(p, "{") || aceita(p, "(")) {
         int mapa = aceita(p, "{");
@@ -1289,7 +1356,7 @@ static NoSintatico *padrao_primario(Parser *p) {
         exigir(p, fecho, no);
     } else if (aceita(p, "<") && argumentos_tipo_em_padrao(p)) {
         filho(p, no, lista_tipos(p, "<", ">"));
-        filho(p, no, padrao(p));
+        filho(p, no, padrao_primario(p, 0));
     } else if (aceita(p, "const") && proximo(p, "(")) {
         consumir(p);
         exigir(p, "(", no);
@@ -1304,6 +1371,7 @@ static NoSintatico *padrao_primario(Parser *p) {
     } else if (aceita(p, "==") || aceita(p, "!=") ||
                aceita(p, "<") || aceita(p, "<=") ||
                aceita(p, ">") || aceita(p, ">=")) {
+        relacional = 1;
         consumir(p);
         filho(p, no, expressao(p, 9));
     } else if (possivel_tipo(p) || inicia_padrao_objeto(p, NULL)) {
@@ -1351,8 +1419,10 @@ static NoSintatico *padrao_primario(Parser *p) {
             !aceita(p, "]") && !aceita(p, "}") && !aceita(p, ":"))
             consumir(p);
     }
-    if (tomar(p, "as")) filho(p, no, tipo(p));
-    else if (aceita(p, "?") || aceita(p, "!")) consumir(p);
+    if (permitir_sufixo && !relacional) {
+        if (tomar(p, "as")) filho(p, no, tipo(p));
+        else if (aceita(p, "?") || aceita(p, "!")) consumir(p);
+    }
     encerrar(p, no);
     return no;
 }
@@ -1364,7 +1434,7 @@ static NoSintatico *padrao_com_precedencia(Parser *p, int minimo) {
         esq->recuperado = 1;
         return esq;
     }
-    esq = padrao_primario(p);
+    esq = padrao_primario(p, 1);
     while ((aceita(p, "||") && minimo <= 1) ||
            (aceita(p, "&&") && minimo <= 2)) {
         int precedencia_atual = aceita(p, "&&") ? 2 : 1;
@@ -1569,13 +1639,26 @@ static NoSintatico *variavel(Parser *p, int tem_tipo) {
 }
 
 static NoSintatico *corpo_funcao(Parser *p, NoSintatico *no) {
-    if (tomar(p, "async") || tomar(p, "sync")) tomar(p, "*");
+    int contexto_anterior = p->contexto_async;
+    int assincrona = tomar(p, "async");
+    int sincrona = !assincrona && tomar(p, "sync");
+    int geradora = (assincrona || sincrona) && tomar(p, "*");
+    p->contexto_async = assincrona || sincrona;
+    if (sincrona && !geradora) {
+        erro(p, "*", "Gerador sincrono exige asterisco");
+        no->recuperado = 1;
+    }
     if (tomar(p, "=>")) {
+        if (sincrona || geradora) {
+            erro(p, "bloco", "Gerador exige corpo em bloco");
+            no->recuperado = 1;
+        }
         filho(p, no, expressao(p, 1));
         exigir(p, ";", no);
     } else if (aceita(p, "{")) {
         filho(p, no, comando(p));
     } else exigir(p, ";", no);
+    p->contexto_async = contexto_anterior;
     encerrar(p, no);
     return no;
 }
@@ -2118,8 +2201,9 @@ static NoSintatico *comando(Parser *p) {
         consumir(p);
         if (nome(p)) filho(p, no, folha(p, NO_NOME));
         exigir(p, ";", no);
-    } else if (tomar(p, "yield")) {
+    } else if (aceita(p, "yield") && !palavra_async_como_nome(p)) {
         no = novo(p, NO_COMANDO);
+        consumir(p);
         tomar(p, "*");
         filho(p, no, expressao(p, 1));
         exigir(p, ";", no);

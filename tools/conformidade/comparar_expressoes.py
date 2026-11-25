@@ -1,0 +1,55 @@
+import subprocess
+import sys
+
+base = ['a', 'a.b', 'a?.b', 'a[0]', 'a?[0]', 'a()', 'a<T>',
+        '(a)', '(a,)', '[a]', '{a:b}', 'this', 'super', '1',
+        'a!', 'a++', 'await', 'throw a', 'a..b', 'a?..b', '<T>[]',
+        'C.new', 'C<T>.new', '() => a']
+suffixes = ['', '.x', '?.x', '[0]', '?[0]', '()', '<T>', '!', '++', '--',
+            ' = b', ' += b', ' + b', ' ?? b', ' ? b : c', '..x', '?..x']
+expressions = [x + y for x in base for y in suffixes]
+expressions += ['a ' + op + ' b ' + op2 + ' c' for op in ['+', '*', '<', '==', '&&', '||', '??']
+                for op2 in ['+', '*', '<', '==', '&&', '||', '??']]
+expressions += [prefix + atom + suffix for prefix in ['!', '~', '-', '++', '--', 'await ', 'throw ']
+                for atom in ['a', 'a.x', 'a[0]', 'a()', '(a)', '(a,)', '[a]', 'super', '1', 'C.new']
+                for suffix in ['', ' + b', '.x', '++']]
+expressions += [x + op + y for x in ['a', 'a.x', 'a()', '1', '(a)', '[a]', 'C.new', 'super']
+                for op in [' = ', ' += ', ' ??= ']
+                for y in ['b', 'throw b', 'b..x', 'b = c']]
+symbols = ['~', '*', '/', '%', '~/', '+', '-', '<<', '>>', '>>>', '>', '>=',
+           '<', '<=', '==', '&', '^', '|', '[]', '[]=', 'void', 'foo.bar',
+           '=', '!=', '&&', '!', ']', '[', '+=', 'foo.new.x']
+expressions += ['#' + symbol for symbol in symbols]
+elements = ['a', '?a', 'a:b', '?a:b', 'a:?b', '?a:?b', '...a', '...?a',
+            'if (a) b', 'if (a) b else c', 'for (var x in xs) x',
+            'await for (var x in xs) x', '', 'a,', ',a', 'a,,b', '...']
+expressions += [left + elem + right for left, right in [('[', ']'), ('{', '}'),
+                                                        ('<int>[', ']'), ('const [', ']')]
+                for elem in elements]
+record_fields = ['', 'a', 'a,', 'a,b', 'a,b,', 'name:a', 'name:a,', 'a,name:b',
+                 ':a', 'a,,b', ',', 'name:', 'a:b:c']
+expressions += [prefix + '(' + fields + ')' for prefix in ['', 'const '] for fields in record_fields]
+expressions += [prefix + '(' + parameter + ')' + body for prefix in ['', '<T>']
+                for parameter in ['', 'int x', 'x', 'int x,', '{required int x}']
+                for body in [' => x', ' async => x', ' { return x; }', ' async { return x; }',
+                             ' sync* { yield x; }', ' sync => x', ' async* => x']]
+expressions += ['obj' + first + second for first in ['..x', '?..x', '..[0]', '?..[0]', '..f()']
+                for second in ['', '..y', '?..y', '.y', '[0]', '()', ' = a', ' += a', '++']]
+patterns = ['a', '_', '1', '-1', 'null', 'true', "'x'", '#foo', 'A.b',
+            'const (1 + 2)', 'const C()', 'var a', 'final a', 'int a',
+            '>= a | b', '== 1', '[a,b]', '<int>[a,...b]', "{'x': a}",
+            '(a,b)', '(:a)', 'Point(x:a)', 'p.Point<int>(:a)']
+expressions += ['[' + pattern + suffix + '] = value' for pattern in patterns
+                for suffix in ['', '?', '!', ' as T', ' && b', ' || b', ' as T as U']]
+data = '\n'.join(expressions) + '\n'
+reference = subprocess.run(['java', '-cp', 'build/antlr-dart;build/antlr-4.9.3-complete.jar', 'ProbeLote'],
+                           input=data, capture_output=True, text=True, encoding='utf-8', errors='replace', check=True)
+local = subprocess.run(['build/probe_lote.exe'], input=data, capture_output=True,
+                       text=True, encoding='utf-8', errors='replace', check=True)
+ref, got = reference.stdout.splitlines(), local.stdout.splitlines()
+assert len(ref) == len(got) == len(expressions), (len(ref), len(got), len(expressions), reference.stderr, local.stderr)
+mismatches = [(s, a, b) for s, a, b in zip(expressions, ref, got) if a != b]
+for s, a, b in mismatches:
+    print(('REJEITADA' if a == '1' else 'ACEITA'), s)
+print('comparados:', len(expressions), 'divergencias:', len(mismatches))
+sys.exit(bool(mismatches))

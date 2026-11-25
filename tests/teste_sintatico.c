@@ -448,15 +448,40 @@ static void verificar_unarios_incompletos(void) {
     size_t i;
     for (i = 0; i < sizeof(operadores) / sizeof(operadores[0]); ++i) {
         char fonte[96];
-        snprintf(fonte, sizeof(fonte), "void f() { var x = %s ; print(1); }", operadores[i]);
+        snprintf(fonte, sizeof(fonte), "void f() %s{ var x = %s ; print(1); }",
+                 strcmp(operadores[i], "await") == 0 ? "async " : "", operadores[i]);
         verificar_familia(fonte, 0, NO_CHAMADA);
     }
 }
 
 int main(void) {
+    verificar_familia("void f() { [>= a | b?] = value; print(1); }", 0, NO_CHAMADA);
+    verificar_familia("void f() { [== 1 as T] = value; print(1); }", 0, NO_CHAMADA);
+    verificar_familia("void f() { [<int>[a,...b] as T as U] = value; print(1); }", 0, NO_CHAMADA);
+    verificar_familia("void f() { var x = super<T>; print(1); }", 0, NO_CHAMADA);
+    verificar_familia("void f() { var x = await..x; var y = await?..x; }", 1, NO_CASCATA);
+    verificar_familia("void f() { C.new = b; print(1); }", 0, NO_CHAMADA);
+    verificar_familia("void f() { C<T>.new++; print(1); }", 0, NO_CHAMADA);
+    verificar_familia("void f() { var x = <int>[]; }", 1, NO_COLECAO);
+    verificar_familia("void f() sync { } void ok() {}", 0, NO_FUNCAO);
+    verificar_familia("void f() async* => 1; void ok() {}", 0, NO_FUNCAO);
+    verificar_familia("void f() { yield(); }", 1, NO_REGISTRO);
+    verificar_familia("void f() { await[0]++; }", 1, NO_OPERACAO);
+    verificar_unario("void f() { await(); }", "await()", NO_REGISTRO, "await");
+    verificar_unario("void f() { await[0]; }", "await[0]", NO_COLECAO, "await");
+    verificar_expressao("void f() { await[0] = value; }", "await[0] = value",
+                       NO_ATRIBUICAO, NO_ACESSO, NO_NOME, "=");
+    verificar_unario("void f() { await++; }", "await++", NO_NOME, "++");
+    verificar_familia("void f() { var await = 1; var yield = await; }", 1, NO_VARIAVEL);
+    verificar_familia("void f() { yield = 1; await = yield; }", 1, NO_ATRIBUICAO);
+    verificar_familia("void f() async { var await = 1; print(1); }", 0, NO_CHAMADA);
+    verificar_familia("void f() async { var g = () { var await = 1; }; await g(); }", 1, NO_FUNCAO);
+    verificar_familia("void f() { var g = () async { var await = 1; }; print(1); }", 0, NO_CHAMADA);
     verificar_interpolacoes_mistas();
     verificar_unario("void f() { var x = throw obj..call(); }", "throw obj..call()", NO_CASCATA, "throw");
     verificar_unario("void f() { var x = await call(); }", "await call()", NO_CHAMADA, "await");
+    verificar_unario("void f() { var x = await -a; }", "await -a", NO_OPERACAO, "await");
+    verificar_unario("void f() { var x = await !a; }", "await !a", NO_OPERACAO, "await");
     verificar_unario("void f() { var x = ++obj.x; }", "++obj.x", NO_ACESSO, "++");
     verificar_unario("void f() { var x = obj[i]--; }", "obj[i]--", NO_ACESSO, "--");
     verificar_unario("void f() { var x = !a; }", "!a", NO_NOME, "!");
