@@ -157,6 +157,9 @@ static void verificar_diretiva_estruturada(void) {
 }
 
 int main(void) {
+    verificar_familia("void f() { new C; print(1); }", 0, NO_CHAMADA);
+    verificar_familia("void f() { var x = const C; print(1); }", 0, NO_CHAMADA);
+    verificar_familia("void f() { var x = new C(); var y = const C(); }", 1, NO_CHAMADA);
     verificar_condicional_associativo();
     verificar_expressao("void f() { a | b == c; }", "a | b == c",
                        NO_OPERACAO, NO_OPERACAO, NO_NOME, "==");

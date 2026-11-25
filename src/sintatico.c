@@ -674,6 +674,7 @@ static NoSintatico *primaria(Parser *p) {
             else exigir(p, "nome", no);
         }
         if (aceita(p, "(")) filho(p, no, argumentos(p));
+        else exigir(p, "(", no);
         encerrar(p, no);
     } else if (aceita(p, "switch")) {
         no = novo(p, NO_SWITCH);
