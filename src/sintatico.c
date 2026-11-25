@@ -928,14 +928,21 @@ static int modificador(Parser *p) {
 
 static NoSintatico *anotacao(Parser *p) {
     NoSintatico *no = novo(p, NO_ANOTACAO);
+    int generica = 0;
     consumir(p);
     if (nome(p)) filho(p, no, folha(p, NO_NOME));
     else exigir(p, "nome de anotacao", no);
+    if (aceita(p, "<")) {
+        filho(p, no, lista_tipos(p, "<", ">"));
+        generica = 1;
+    }
     while (tomar(p, ".")) {
-        if (nome(p)) filho(p, no, folha(p, NO_NOME));
+        if (nome(p) || aceita(p, "new"))
+            filho(p, no, folha(p, NO_NOME));
         else exigir(p, "nome", no);
     }
     if (aceita(p, "(")) filho(p, no, argumentos(p));
+    else if (generica) exigir(p, "(", no);
     encerrar(p, no);
     return no;
 }
@@ -1149,7 +1156,7 @@ static NoSintatico *funcao_ou_membro(Parser *p, int membro) {
 static NoSintatico *diretiva(Parser *p) {
     NoSintatico *no = novo(p, NO_DIRETIVA);
     int tipo_diretiva = 0, fase = 0, prefixo_visto = 0;
-    int augmentada;
+    int augmentada, importacao_augmentada = 0;
     while (aceita(p, "@")) filho(p, no, anotacao(p));
     augmentada = tomar(p, "augment");
     if (tomar(p, "library")) tipo_diretiva = augmentada ? 5 : 0;
@@ -1157,7 +1164,11 @@ static NoSintatico *diretiva(Parser *p) {
     else if (tomar(p, "export")) tipo_diretiva = 2;
     else if (tomar(p, "part")) tipo_diretiva = tomar(p, "of") ? 4 : 3;
     else exigir(p, "diretiva", no);
-    if (tipo_diretiva == 1) tomar(p, "augment");
+    if (tipo_diretiva == 1) importacao_augmentada = tomar(p, "augment");
+    if (augmentada && tipo_diretiva != 5) {
+        erro(p, "library", "augment fora de lugar");
+        no->recuperado = 1;
+    }
     if (tipo_diretiva == 0 && nome(p)) {
         filho(p, no, folha(p, NO_NOME));
         while (tomar(p, ".")) {
@@ -1172,33 +1183,37 @@ static NoSintatico *diretiva(Parser *p) {
     while (!fim(p) && !aceita(p, ";")) {
         size_t antes = p->posicao;
         if (aceita(p, "if")) {
-            if ((tipo_diretiva != 1 && tipo_diretiva != 2) || fase != 0) {
+            if ((tipo_diretiva != 1 && tipo_diretiva != 2 && tipo_diretiva != 3) ||
+                importacao_augmentada || fase != 0) {
                 erro(p, "URI configuravel", "Condicao fora de lugar");
                 no->recuperado = 1;
             }
             consumir(p);
             exigir(p, "(", no);
-            while (!fim(p) && !aceita(p, ")")) {
-                size_t antes_condicao = p->posicao;
-                if (aceita(p, ".") || aceita(p, "==")) consumir(p);
-                else if (strncmp(atual(p)->tipo, "STRING_", 7) == 0)
+            if (nome(p)) filho(p, no, folha(p, NO_NOME));
+            else exigir(p, "identificador de configuracao", no);
+            while (tomar(p, ".")) {
+                if (nome(p)) filho(p, no, folha(p, NO_NOME));
+                else exigir(p, "identificador de configuracao", no);
+            }
+            if (tomar(p, "==")) {
+                if (strncmp(atual(p)->tipo, "STRING_", 7) == 0)
                     filho(p, no, string_literal(p));
-                else if (strcmp(atual(p)->tipo, "IDENTIFICADOR") == 0 ||
-                         strcmp(atual(p)->tipo, "PALAVRA_RESERVADA") == 0)
-                    filho(p, no, folha(p, NO_NOME));
-                else {
-                    erro(p, "identificador de configuracao", "Condicao de URI invalida");
-                    no->recuperado = 1;
+                else exigir(p, "string", no);
+            }
+            if (!fim(p) && !aceita(p, ")")) {
+                erro(p, ")", "Condicao de URI invalida");
+                no->recuperado = 1;
+                while (!fim(p) && !aceita(p, ")") && !aceita(p, ";"))
                     consumir(p);
-                }
-                if (p->posicao == antes_condicao) break;
             }
             exigir(p, ")", no);
             if (strncmp(atual(p)->tipo, "STRING_", 7) == 0)
                 filho(p, no, string_literal(p));
             else exigir(p, "URI", no);
         } else if (tomar(p, "deferred")) {
-            if (tipo_diretiva != 1 || fase > 1 || prefixo_visto) {
+            if (tipo_diretiva != 1 || importacao_augmentada ||
+                fase > 1 || prefixo_visto) {
                 erro(p, "prefixo de importacao", "deferred fora de lugar");
                 no->recuperado = 1;
             }
@@ -1208,7 +1223,8 @@ static NoSintatico *diretiva(Parser *p) {
             if (nome(p)) filho(p, no, folha(p, NO_NOME));
             else exigir(p, "prefixo", no);
         } else if (tomar(p, "as")) {
-            if (tipo_diretiva != 1 || fase > 1 || prefixo_visto) {
+            if (tipo_diretiva != 1 || importacao_augmentada ||
+                fase > 1 || prefixo_visto) {
                 erro(p, "prefixo de importacao", "as fora de lugar");
                 no->recuperado = 1;
             }
@@ -1217,7 +1233,8 @@ static NoSintatico *diretiva(Parser *p) {
             if (nome(p)) filho(p, no, folha(p, NO_NOME));
             else exigir(p, "prefixo", no);
         } else if (aceita(p, "show") || aceita(p, "hide")) {
-            if (tipo_diretiva != 1 && tipo_diretiva != 2) {
+            if ((tipo_diretiva != 1 && tipo_diretiva != 2) ||
+                importacao_augmentada) {
                 erro(p, ";", "Combinador fora de lugar");
                 no->recuperado = 1;
             }
@@ -1363,6 +1380,20 @@ static NoSintatico *declaracao(Parser *p, int membro) {
         return diretiva(p);
     while (tomar(&q, "@")) {
         if (nome(&q)) consumir(&q);
+        if (tomar(&q, "<")) {
+            unsigned nivel = 1;
+            while (!fim(&q) && nivel) {
+                const Token *t = atual(&q);
+                size_t k;
+                if (aceita(&q, "<")) ++nivel;
+                else if (t->tamanho && t->inicio + t->tamanho <= q.tamanho) {
+                    for (k = 0; k < t->tamanho &&
+                         q.entrada[t->inicio + k] == '>'; ++k)
+                        if (nivel) --nivel;
+                }
+                consumir(&q);
+            }
+        }
         while (tomar(&q, ".")) {
             if (nome(&q)) consumir(&q);
             else break;

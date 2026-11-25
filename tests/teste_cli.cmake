@@ -41,3 +41,20 @@ if(NOT status EQUAL 0 OR NOT saida MATCHES "Expressao esperada"
    OR NOT saida MATCHES "Resultado: sintaxe invalida")
     message(FATAL_ERROR "CLI nao recuperou o erro na expressao: ${saida}")
 endif()
+
+file(WRITE "${entrada}"
+    "part of 'pacote.dart'; import 'a.dart' if (dart.library.io == 'true') 'b.dart';")
+execute_process(COMMAND "${PROGRAMA}" "${entrada}"
+    RESULT_VARIABLE status OUTPUT_VARIABLE saida)
+if(NOT status EQUAL 0 OR NOT saida MATCHES "Nenhum erro sintatico"
+   OR NOT saida MATCHES "Resultado: sintaxe valida")
+    message(FATAL_ERROR "CLI nao aceitou as diretivas validas: ${saida}")
+endif()
+
+file(WRITE "${entrada}"
+    "import 'a.dart' if (dart..io) 'b.dart'; void ok() {}")
+execute_process(COMMAND "${PROGRAMA}" "${entrada}"
+    RESULT_VARIABLE status OUTPUT_VARIABLE saida)
+if(NOT status EQUAL 0 OR NOT saida MATCHES "Resultado: sintaxe invalida")
+    message(FATAL_ERROR "CLI nao diagnosticou a condicao de URI: ${saida}")
+endif()

@@ -62,6 +62,9 @@ static void verificar_familia(const char *fonte, int valido,
     VERIFICAR(analisar_sintatico((const unsigned char *)fonte, strlen(fonte),
                                 &lexico, &sintatico));
     VERIFICAR(sintatico.raiz && sintatico.raiz->fim == strlen(fonte));
+    if (sintatico.valido != valido)
+        fprintf(stderr, "Caso: %s (obtido %d, esperado %d)\n",
+                fonte, sintatico.valido, valido);
     VERIFICAR(sintatico.valido == valido);
     VERIFICAR(contem_tipo(sintatico.raiz, categoria));
     if (!valido) {
@@ -72,7 +75,31 @@ static void verificar_familia(const char *fonte, int valido,
     liberar_resultado_lexico(&lexico);
 }
 
+static void verificar_diretiva_estruturada(void) {
+    const char *fonte = "@deprecated\nimport 'a.dart' if (dart.library.io) 'b.dart' show C;\nvoid ok() {}";
+    ResultadoLexico lexico;
+    ResultadoSintatico sintatico;
+    const NoSintatico *diretiva;
+    VERIFICAR(analisar_lexico((const unsigned char *)fonte, strlen(fonte), &lexico));
+    VERIFICAR(analisar_sintatico((const unsigned char *)fonte, strlen(fonte),
+                                &lexico, &sintatico));
+    VERIFICAR(sintatico.valido && sintatico.quantidade_erros == 0);
+    VERIFICAR(sintatico.raiz->quantidade_filhos == 2);
+    diretiva = sintatico.raiz->filhos[0];
+    VERIFICAR(diretiva->tipo == NO_DIRETIVA && !diretiva->recuperado);
+    VERIFICAR(diretiva->inicio == 0 && diretiva->linha == 1);
+    VERIFICAR(diretiva->fim == (size_t)(strstr(fonte, ";\n") - fonte + 1));
+    VERIFICAR(diretiva->quantidade_filhos >= 5);
+    VERIFICAR(diretiva->filhos[0]->tipo == NO_ANOTACAO);
+    VERIFICAR(diretiva->filhos[0]->inicio == 0);
+    VERIFICAR(sintatico.raiz->filhos[1]->tipo == NO_FUNCAO);
+    VERIFICAR(sintatico.raiz->filhos[1]->linha == 3);
+    liberar_resultado_sintatico(&sintatico);
+    liberar_resultado_lexico(&lexico);
+}
+
 int main(void) {
+    verificar_diretiva_estruturada();
     verificar("", 1, 0, 0, 0);
     verificar("void main() {}", 1, 0, 1, 0);
     verificar("main() { return; }", 1, 0, 1, 0);
@@ -85,8 +112,24 @@ int main(void) {
     verificar_familia("import 'a.dart' as a show Item;", 1, NO_DIRETIVA);
     verificar_familia("library a; import 'b.dart'; part 'c.dart'; class C {}",
                      1, NO_DIRETIVA);
+    verificar_familia("part of 'pacote.dart';", 1, NO_DIRETIVA);
+    verificar_familia("part of pacote.nome;", 0, NO_DIRETIVA);
+    verificar_familia("part of ; void ok() {}", 0, NO_DIRETIVA);
+    verificar_familia("part 'a.dart' if (dart.library.io) 'b.dart';",
+                     1, NO_DIRETIVA);
+    verificar_familia("augment library 'a.dart'; import augment 'b.dart';",
+                     1, NO_DIRETIVA);
+    verificar_familia("import augment 'b.dart' show C;", 0, NO_DIRETIVA);
+    verificar_familia("@A<int>.named() class C {}", 1, NO_ANOTACAO);
+    verificar_familia("@A<int> class C {}", 0, NO_ANOTACAO);
     verificar_familia("import 'a.dart' if (dart.library.io) 'b.dart' deferred as p show C;",
                      1, NO_DIRETIVA);
+    verificar_familia("export 'a.dart' if (dart.library.io == 'true') 'b.dart' hide X;",
+                     1, NO_DIRETIVA);
+    verificar_familia("import 'a.dart' if (dart..io) 'b.dart'; void ok() {}",
+                     0, NO_DIRETIVA);
+    verificar_familia("import 'a.dart' if (dart.library.io 'true') 'b.dart';",
+                     0, NO_DIRETIVA);
     verificar_familia("class C { final int x; C(this.x); int f(int a) => a + x; }",
                      1, NO_CLASSE);
     verificar_familia("enum E { a, b; String get name => 'x'; }", 1, NO_ENUM);
