@@ -188,6 +188,31 @@ static void verificar_padrao_constante_negativo(void) {
     liberar_resultado_lexico(&lexico);
 }
 
+static void verificar_estrutura_padrao(const char *expressao, const char *subexpressao,
+                                      size_t indice) {
+    char fonte[128];
+    const char *inicio, *subinicio;
+    const NoSintatico *no, *sub;
+    ResultadoLexico lexico;
+    ResultadoSintatico sintatico;
+    snprintf(fonte, sizeof(fonte), "void f() { [%s] = v; }", expressao);
+    inicio = strstr(fonte, expressao);
+    subinicio = strstr(inicio, subexpressao);
+    VERIFICAR(subinicio);
+    VERIFICAR(analisar_lexico((const unsigned char *)fonte, strlen(fonte), &lexico));
+    VERIFICAR(analisar_sintatico((const unsigned char *)fonte, strlen(fonte), &lexico, &sintatico));
+    VERIFICAR(sintatico.valido);
+    no = procurar_faixa(sintatico.raiz, NO_PADRAO, (size_t)(inicio - fonte),
+                        (size_t)(inicio - fonte) + strlen(expressao));
+    sub = procurar_faixa(sintatico.raiz, NO_PADRAO, (size_t)(subinicio - fonte),
+                         (size_t)(subinicio - fonte) + strlen(subexpressao));
+    VERIFICAR(no && sub && no->quantidade_filhos == 2 && no->filhos[indice] == sub);
+    VERIFICAR(no->operador_fim - no->operador_inicio == 2);
+    VERIFICAR(sub->operador_fim - sub->operador_inicio == 2);
+    liberar_resultado_sintatico(&sintatico);
+    liberar_resultado_lexico(&lexico);
+}
+
 static void verificar_condicional_com_atribuicao(void) {
     const char *fonte = "void f() { var x = a ? b : c = d; }";
     const char *trecho = strstr(fonte, "a ? b : c = d");
@@ -378,6 +403,10 @@ static void verificar_unarios_incompletos(void) {
 }
 
 int main(void) {
+    verificar_familia("void f() { [a as T as U] = v; print(1); }", 0, NO_CHAMADA);
+    verificar_estrutura_padrao("x && y || z", "x && y", 0);
+    verificar_estrutura_padrao("x || y && z", "y && z", 1);
+    verificar_estrutura_padrao("x || y || z", "x || y", 0);
     verificar_familia("void f() { [>= a | b] = value; }", 1, NO_PADRAO);
     verificar_familia("void f() { [a.new.b] = value; print(1); }", 0, NO_CHAMADA);
     verificar_familia("void f() { var x = throw obj..call(); }", 1, NO_CASCATA);

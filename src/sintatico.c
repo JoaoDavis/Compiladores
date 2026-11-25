@@ -1262,9 +1262,8 @@ static int inicia_padrao_objeto(Parser *p, size_t *abertura) {
     return 0;
 }
 
-static NoSintatico *padrao(Parser *p) {
+static NoSintatico *padrao_primario(Parser *p) {
     NoSintatico *no = novo(p, NO_PADRAO);
-    if (!entrar(p)) { no->recuperado = 1; return no; }
     if (tomar(p, "var") || tomar(p, "final")) { }
     if (aceita(p, "[") || aceita(p, "{") || aceita(p, "(")) {
         int mapa = aceita(p, "{");
@@ -1353,12 +1352,39 @@ static NoSintatico *padrao(Parser *p) {
             !aceita(p, "]") && !aceita(p, "}") && !aceita(p, ":"))
             consumir(p);
     }
-    while (tomar(p, "as")) filho(p, no, tipo(p));
-    if (aceita(p, "?") || aceita(p, "!")) consumir(p);
-    if (tomar(p, "&&") || tomar(p, "||")) filho(p, no, padrao(p));
+    if (tomar(p, "as")) filho(p, no, tipo(p));
+    else if (aceita(p, "?") || aceita(p, "!")) consumir(p);
     encerrar(p, no);
-    --p->profundidade;
     return no;
+}
+
+static NoSintatico *padrao_com_precedencia(Parser *p, int minimo) {
+    NoSintatico *esq;
+    if (!entrar(p)) {
+        esq = folha(p, NO_RECUPERADO);
+        esq->recuperado = 1;
+        return esq;
+    }
+    esq = padrao_primario(p);
+    while ((aceita(p, "||") && minimo <= 1) ||
+           (aceita(p, "&&") && minimo <= 2)) {
+        int precedencia_atual = aceita(p, "&&") ? 2 : 1;
+        NoSintatico *no = novo(p, NO_PADRAO);
+        no->inicio = esq->inicio;
+        no->linha = esq->linha;
+        filho(p, no, esq);
+        marcar_operador(p, no);
+        consumir(p);
+        filho(p, no, padrao_com_precedencia(p, precedencia_atual + 1));
+        encerrar(p, no);
+        esq = no;
+    }
+    --p->profundidade;
+    return esq;
+}
+
+static NoSintatico *padrao(Parser *p) {
+    return padrao_com_precedencia(p, 1);
 }
 
 static int modificador(Parser *p) {
