@@ -156,7 +156,35 @@ static void verificar_diretiva_estruturada(void) {
     liberar_resultado_lexico(&lexico);
 }
 
+static void verificar_instanciacao(void) {
+    const char *fonte = "void f() { var x = new C(); }";
+    const char *trecho = strstr(fonte, "new C()");
+    ResultadoLexico lexico;
+    ResultadoSintatico sintatico;
+    const NoSintatico *no;
+    VERIFICAR(analisar_lexico((const unsigned char *)fonte, strlen(fonte), &lexico));
+    VERIFICAR(analisar_sintatico((const unsigned char *)fonte, strlen(fonte), &lexico, &sintatico));
+    VERIFICAR(sintatico.valido);
+    no = procurar_faixa(sintatico.raiz, NO_CHAMADA, (size_t)(trecho - fonte),
+                        (size_t)(trecho - fonte) + strlen("new C()"));
+    VERIFICAR(no && no->operador_inicio == (size_t)(strstr(trecho, "(") - fonte));
+    VERIFICAR(no->operador_fim == no->operador_inicio + 1);
+    liberar_resultado_sintatico(&sintatico);
+    liberar_resultado_lexico(&lexico);
+
+    fonte = "void f() { new C; print(1); }";
+    trecho = strstr(fonte, "print(1)");
+    VERIFICAR(analisar_lexico((const unsigned char *)fonte, strlen(fonte), &lexico));
+    VERIFICAR(analisar_sintatico((const unsigned char *)fonte, strlen(fonte), &lexico, &sintatico));
+    VERIFICAR(!sintatico.valido && sintatico.quantidade_erros > 0);
+    VERIFICAR(procurar_faixa(sintatico.raiz, NO_CHAMADA, (size_t)(trecho - fonte),
+                             (size_t)(trecho - fonte) + strlen("print(1)")));
+    liberar_resultado_sintatico(&sintatico);
+    liberar_resultado_lexico(&lexico);
+}
+
 int main(void) {
+    verificar_instanciacao();
     verificar_familia("void f() { new C; print(1); }", 0, NO_CHAMADA);
     verificar_familia("void f() { var x = const C; print(1); }", 0, NO_CHAMADA);
     verificar_familia("void f() { var x = new C(); var y = const C(); }", 1, NO_CHAMADA);

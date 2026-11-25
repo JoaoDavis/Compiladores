@@ -673,7 +673,10 @@ static NoSintatico *primaria(Parser *p) {
             if (nome(p)) filho(p, no, folha(p, NO_NOME));
             else exigir(p, "nome", no);
         }
-        if (aceita(p, "(")) filho(p, no, argumentos(p));
+        if (aceita(p, "(")) {
+            marcar_operador(p, no);
+            filho(p, no, argumentos(p));
+        }
         else exigir(p, "(", no);
         encerrar(p, no);
     } else if (aceita(p, "switch")) {
