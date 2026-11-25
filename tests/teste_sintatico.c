@@ -269,6 +269,7 @@ int main(void) {
     verificar_familia("void f() { ++this; print(1); }", 0, NO_CHAMADA);
     verificar_familia("void f() { obj..method() = 1; print(1); }", 0, NO_CHAMADA);
     verificar_familia("void f() { f<int> = 1; print(1); }", 0, NO_CHAMADA);
+    verificar_familia("void f() { ++f<int> + 1; print(1); }", 0, NO_CHAMADA);
     verificar_familia("void f() { (a,b)++; print(1); }", 0, NO_CHAMADA);
     verificar_familia("void f() { ++(a); print(1); }", 0, NO_CHAMADA);
     verificar_familia("void f() { ++x; obj.x--; }", 1, NO_OPERACAO);

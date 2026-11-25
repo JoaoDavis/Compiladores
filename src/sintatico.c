@@ -592,7 +592,9 @@ static NoSintatico *string_literal(Parser *p) {
 static int atribuivel(const Parser *p, const NoSintatico *no);
 static int atribuivel_incremento(const Parser *p, const NoSintatico *no) {
     if (!no) return 0;
-    if (no->tipo == NO_ACESSO) return 1;
+    if (no->tipo == NO_ACESSO)
+        return no->operador_inicio < p->tamanho &&
+               p->entrada[no->operador_inicio] != '<';
     if (no->tipo != NO_NOME) return 0;
     return !((no->fim - no->inicio == 4 &&
               memcmp(p->entrada + no->inicio, "this", 4) == 0) ||
