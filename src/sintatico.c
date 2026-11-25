@@ -561,6 +561,39 @@ static size_t linha_na_string(const Parser *p, const Token *t, size_t deslocamen
     return *linha;
 }
 
+static void fragmento_string(Parser *p, NoSintatico *no, const Token *t, int interpolar) {
+    size_t i, inicio_texto = 0, cursor_linha = 0, linha = t->linha;
+    if (interpolar) {
+        for (i = 0; i + 1 < t->tamanho; ++i) {
+            if (p->entrada[t->inicio + i] == '$' &&
+                !cifrao_escapado(p->entrada, t->inicio, t->inicio + i) &&
+                ((p->entrada[t->inicio + i + 1] >= 'A' && p->entrada[t->inicio + i + 1] <= 'Z') ||
+                 (p->entrada[t->inicio + i + 1] >= 'a' && p->entrada[t->inicio + i + 1] <= 'z') ||
+                 p->entrada[t->inicio + i + 1] == '_')) {
+                size_t j = i + 2;
+                NoSintatico *inter;
+                while (j < t->tamanho &&
+                       ((p->entrada[t->inicio + j] >= 'A' && p->entrada[t->inicio + j] <= 'Z') ||
+                        (p->entrada[t->inicio + j] >= 'a' && p->entrada[t->inicio + j] <= 'z') ||
+                        (p->entrada[t->inicio + j] >= '0' && p->entrada[t->inicio + j] <= '9') ||
+                        p->entrada[t->inicio + j] == '_')) ++j;
+                if (i > inicio_texto)
+                    filho(p, no, fatia(p, NO_LITERAL, t->inicio + inicio_texto,
+                                       t->inicio + i, linha_na_string(p, t, inicio_texto, &cursor_linha, &linha)));
+                inter = fatia(p, NO_INTERPOLACAO, t->inicio + i, t->inicio + j,
+                              linha_na_string(p, t, i, &cursor_linha, &linha));
+                filho(p, inter, fatia(p, NO_NOME, t->inicio + i + 1, t->inicio + j, linha));
+                filho(p, no, inter);
+                inicio_texto = j;
+                i = j - 1;
+            }
+        }
+    }
+    if (inicio_texto < t->tamanho)
+        filho(p, no, fatia(p, NO_LITERAL, t->inicio + inicio_texto,
+                           t->inicio + t->tamanho, linha_na_string(p, t, inicio_texto, &cursor_linha, &linha)));
+}
+
 static NoSintatico *segmento_string(Parser *p) {
     if (!entrar(p)) return folha(p, NO_RECUPERADO);
     NoSintatico *no = novo(p, NO_STRING);
@@ -568,7 +601,9 @@ static NoSintatico *segmento_string(Parser *p) {
         consumir(p);
         while (!fim(p) && strcmp(atual(p)->tipo, "STRING_INTERPOLADA_FECHAMENTO") != 0) {
             if (strcmp(atual(p)->tipo, "STRING_INTERPOLADA_TEXTO") == 0) {
-                filho(p, no, folha(p, NO_LITERAL));
+                const Token *texto = atual(p);
+                consumir(p);
+                fragmento_string(p, no, texto, 1);
             } else if (strcmp(atual(p)->tipo, "INTERPOLACAO_INICIO") == 0) {
                 NoSintatico *inter = novo(p, NO_INTERPOLACAO);
                 consumir(p);
@@ -587,45 +622,9 @@ static NoSintatico *segmento_string(Parser *p) {
         else exigir(p, "fechamento de string", no);
     } else {
         const Token *t = atual(p);
-        size_t i, inicio_texto = 0, cursor_linha = 0, linha = t->linha;
         consumir(p);
-        if (t->tamanho && p->entrada[t->inicio] != 'r' &&
-            p->entrada[t->inicio] != 'R') {
-            for (i = 0; i + 1 < t->tamanho; ++i) {
-                if (p->entrada[t->inicio + i] == '$' &&
-                    !cifrao_escapado(p->entrada, t->inicio, t->inicio + i) &&
-                    p->entrada[t->inicio + i + 1] != '{' &&
-                    ((p->entrada[t->inicio + i + 1] >= 'A' &&
-                      p->entrada[t->inicio + i + 1] <= 'Z') ||
-                     (p->entrada[t->inicio + i + 1] >= 'a' &&
-                      p->entrada[t->inicio + i + 1] <= 'z') ||
-                     p->entrada[t->inicio + i + 1] == '_')) {
-                    size_t j = i + 2;
-                    NoSintatico *inter;
-                    while (j < t->tamanho &&
-                           ((p->entrada[t->inicio + j] >= 'A' &&
-                             p->entrada[t->inicio + j] <= 'Z') ||
-                            (p->entrada[t->inicio + j] >= 'a' &&
-                             p->entrada[t->inicio + j] <= 'z') ||
-                            (p->entrada[t->inicio + j] >= '0' &&
-                             p->entrada[t->inicio + j] <= '9') ||
-                            p->entrada[t->inicio + j] == '_')) ++j;
-                    if (i > inicio_texto)
-                        filho(p, no, fatia(p, NO_LITERAL, t->inicio + inicio_texto,
-                                           t->inicio + i, linha_na_string(p, t, inicio_texto, &cursor_linha, &linha)));
-                    inter = fatia(p, NO_INTERPOLACAO, t->inicio + i,
-                                  t->inicio + j, linha_na_string(p, t, i, &cursor_linha, &linha));
-                    filho(p, inter, fatia(p, NO_NOME, t->inicio + i + 1,
-                                          t->inicio + j, linha));
-                    filho(p, no, inter);
-                    inicio_texto = j;
-                    i = j - 1;
-                }
-            }
-        }
-        if (inicio_texto < t->tamanho)
-            filho(p, no, fatia(p, NO_LITERAL, t->inicio + inicio_texto,
-                               t->inicio + t->tamanho, linha_na_string(p, t, inicio_texto, &cursor_linha, &linha)));
+        fragmento_string(p, no, t, t->tamanho && p->entrada[t->inicio] != 'r' &&
+                                  p->entrada[t->inicio] != 'R');
     }
     encerrar(p, no);
     --p->profundidade;

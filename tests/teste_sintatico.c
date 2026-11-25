@@ -54,6 +54,38 @@ static int contem_tipo(const NoSintatico *no, TipoNoSintatico tipo) {
     return 0;
 }
 
+static size_t contar_tipo(const NoSintatico *no, TipoNoSintatico tipo) {
+    size_t i, total = no->tipo == tipo;
+    for (i = 0; i < no->quantidade_filhos; ++i)
+        total += contar_tipo(no->filhos[i], tipo);
+    return total;
+}
+
+static const NoSintatico *procurar_faixa(const NoSintatico *no,
+                                         TipoNoSintatico tipo,
+                                         size_t inicio, size_t fim);
+
+static void verificar_interpolacoes_mistas(void) {
+    const char *fonte = "void f() { var s = 'a $x ${y} b $z'; }";
+    ResultadoLexico lexico;
+    ResultadoSintatico sintatico;
+    VERIFICAR(analisar_lexico((const unsigned char *)fonte, strlen(fonte), &lexico));
+    VERIFICAR(analisar_sintatico((const unsigned char *)fonte, strlen(fonte), &lexico, &sintatico));
+    VERIFICAR(sintatico.valido && contar_tipo(sintatico.raiz, NO_INTERPOLACAO) == 3);
+    {
+        const char *trechos[] = {"$x", "${y}", "$z"};
+        size_t i;
+        for (i = 0; i < sizeof(trechos) / sizeof(trechos[0]); ++i) {
+            const char *inicio = strstr(fonte, trechos[i]);
+            const NoSintatico *inter = procurar_faixa(sintatico.raiz, NO_INTERPOLACAO,
+                (size_t)(inicio - fonte), (size_t)(inicio - fonte) + strlen(trechos[i]));
+            VERIFICAR(inter && inter->quantidade_filhos == 1 && inter->filhos[0]->tipo == NO_NOME);
+        }
+    }
+    liberar_resultado_sintatico(&sintatico);
+    liberar_resultado_lexico(&lexico);
+}
+
 static const NoSintatico *procurar_faixa(const NoSintatico *no,
                                          TipoNoSintatico tipo,
                                          size_t inicio, size_t fim) {
@@ -109,6 +141,25 @@ static void verificar_expressao(const char *fonte, const char *trecho,
     VERIFICAR(no->operador_fim - no->operador_inicio == strlen(operador));
     VERIFICAR(memcmp(fonte + no->operador_inicio, operador,
                     strlen(operador)) == 0);
+    liberar_resultado_sintatico(&sintatico);
+    liberar_resultado_lexico(&lexico);
+}
+
+static void verificar_unario(const char *fonte, const char *trecho,
+                             TipoNoSintatico operando, const char *operador) {
+    const char *inicio = strstr(fonte, trecho);
+    const NoSintatico *no;
+    ResultadoLexico lexico;
+    ResultadoSintatico sintatico;
+    VERIFICAR(inicio);
+    VERIFICAR(analisar_lexico((const unsigned char *)fonte, strlen(fonte), &lexico));
+    VERIFICAR(analisar_sintatico((const unsigned char *)fonte, strlen(fonte), &lexico, &sintatico));
+    VERIFICAR(sintatico.valido);
+    no = procurar_faixa(sintatico.raiz, NO_OPERACAO, (size_t)(inicio - fonte),
+                        (size_t)(inicio - fonte) + strlen(trecho));
+    VERIFICAR(no && no->quantidade_filhos == 1 && no->filhos[0]->tipo == operando);
+    VERIFICAR(no->operador_fim - no->operador_inicio == strlen(operador));
+    VERIFICAR(memcmp(fonte + no->operador_inicio, operador, strlen(operador)) == 0);
     liberar_resultado_sintatico(&sintatico);
     liberar_resultado_lexico(&lexico);
 }
@@ -403,6 +454,15 @@ static void verificar_unarios_incompletos(void) {
 }
 
 int main(void) {
+    verificar_interpolacoes_mistas();
+    verificar_unario("void f() { var x = throw obj..call(); }", "throw obj..call()", NO_CASCATA, "throw");
+    verificar_unario("void f() { var x = await call(); }", "await call()", NO_CHAMADA, "await");
+    verificar_unario("void f() { var x = ++obj.x; }", "++obj.x", NO_ACESSO, "++");
+    verificar_unario("void f() { var x = obj[i]--; }", "obj[i]--", NO_ACESSO, "--");
+    verificar_unario("void f() { var x = !a; }", "!a", NO_NOME, "!");
+    verificar_unario("void f() { var x = ~a; }", "~a", NO_NOME, "~");
+    verificar_unario("void f() { var x = -a; }", "-a", NO_NOME, "-");
+    verificar_unario("void f() { var x = a!; }", "a!", NO_NOME, "!");
     verificar_familia("void f() { [a as T as U] = v; print(1); }", 0, NO_CHAMADA);
     verificar_estrutura_padrao("x && y || z", "x && y", 0);
     verificar_estrutura_padrao("x || y && z", "y && z", 1);
