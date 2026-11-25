@@ -216,6 +216,7 @@ static NoSintatico *expressao_embutida(Parser *p) {
 }
 static NoSintatico *tipo(Parser *p);
 static NoSintatico *padrao(Parser *p);
+static int inicia_padrao_objeto(Parser *p, size_t *abertura);
 static NoSintatico *parametros(Parser *p);
 static int possivel_tipo(Parser *p);
 static int argumentos_tipo_em_seletor(Parser *p, int parametros);
@@ -1028,15 +1029,18 @@ static int nome_tipo_construtor(const Parser *p, const NoSintatico *no) {
            atribuivel_incremento(p, no->filhos[0]);
 }
 
+static int no_super(const Parser *p, const NoSintatico *no) {
+    return no->tipo == NO_NOME && no->fim - no->inicio == 5 &&
+           memcmp(p->entrada + no->inicio, "super", 5) == 0;
+}
+
 static NoSintatico *continuar_expressao(Parser *p, NoSintatico *esq,
                                         int min_prec) {
     if (!esq) return NULL;
     for (;;) {
         int prec;
         NoSintatico *no;
-        if (esq->tipo == NO_NOME && !esq->recuperado &&
-            esq->fim - esq->inicio == 5 &&
-            memcmp(p->entrada + esq->inicio, "super", 5) == 0 &&
+        if (no_super(p, esq) && !esq->recuperado &&
             (aceita(p, "?.") || aceita(p, "?") || aceita(p, "!") ||
              aceita(p, "++") || aceita(p, "--") || aceita(p, "..") ||
              aceita(p, "?..") || aceita(p, "is") || aceita(p, "as") ||
@@ -1172,22 +1176,109 @@ static NoSintatico *continuar_expressao(Parser *p, NoSintatico *esq,
     return esq;
 }
 
+static int padrao_seguido_atribuicao(Parser *p) {
+    size_t i, j;
+    unsigned nivel = 0;
+    int objeto;
+    Parser *sonda;
+    ResultadoSintatico *resultado;
+    int falhou, valido;
+    objeto = inicia_padrao_objeto(p, &i);
+    if (!objeto && !aceita(p, "(") && !aceita(p, "[") && !aceita(p, "{") &&
+        !(aceita(p, "<") && argumentos_tipo_em_padrao(p))) return 0;
+    if (objeto) {
+        nivel = 1;
+        for (++i; i < p->lexico->quantidade_tokens; ++i) {
+            const Token *t = &p->lexico->tokens[i];
+            if (igual_token(p, t, "(")) ++nivel;
+            else if (igual_token(p, t, ")") && --nivel == 0) break;
+        }
+        if (nivel || i + 1 >= p->lexico->quantidade_tokens ||
+            !igual_token(p, &p->lexico->tokens[i + 1], "=")) return 0;
+    }
+    sonda = malloc(sizeof(*sonda));
+    resultado = calloc(1, sizeof(*resultado));
+    if (!sonda || !resultado) {
+        free(sonda); free(resultado);
+        longjmp(p->falha_alocacao, 1);
+    }
+    *sonda = *p;
+    sonda->resultado = resultado;
+    sonda->alocados = NULL;
+    sonda->quantidade_alocados = sonda->capacidade_alocados = 0;
+    falhou = setjmp(sonda->falha_alocacao);
+    if (!falhou) padrao(sonda);
+    valido = !falhou && !resultado->quantidade_erros &&
+             (!objeto || sonda->posicao == i + 1) && aceita(sonda, "=");
+    for (j = 0; j < sonda->quantidade_alocados; ++j) {
+        if (sonda->alocados[j]) {
+            free(sonda->alocados[j]->filhos);
+            free(sonda->alocados[j]);
+        }
+    }
+    free(sonda->alocados); free(resultado->erros); free(resultado); free(sonda);
+    if (falhou) longjmp(p->falha_alocacao, 1);
+    return valido;
+}
+
 static NoSintatico *expressao(Parser *p, int min_prec) {
     int throw_invalido = aceita(p, "throw") && min_prec > 3;
     int permite_super = p->super_unario;
     NoSintatico *no;
     p->super_unario = 0;
+    if (min_prec <= 1 && !p->sem_cascata && padrao_seguido_atribuicao(p)) {
+        no = novo(p, NO_ATRIBUICAO);
+        filho(p, no, padrao(p));
+        marcar_operador(p, no);
+        exigir(p, "=", no);
+        filho(p, no, expressao(p, 1));
+        encerrar(p, no);
+        return no;
+    }
     if (throw_invalido)
         erro(p, "expressao entre parenteses", "Throw nao permitido neste operando");
     no = primaria(p);
     if (throw_invalido && no) no->recuperado = 1;
     no = continuar_expressao(p, no, min_prec);
-    if (!permite_super && no->tipo == NO_NOME && no->fim - no->inicio == 5 &&
-        memcmp(p->entrada + no->inicio, "super", 5) == 0) {
+    if (!permite_super && no_super(p, no)) {
         erro(p, "seletor ou operador", "Super isolado nao e uma expressao");
         no->recuperado = 1;
     }
     return no;
+}
+
+static int inicia_padrao_objeto(Parser *p, size_t *abertura) {
+    Parser q = *p;
+    size_t i;
+    int nivel = 0;
+    if (!nome(&q)) return 0;
+    consumir(&q);
+    if (tomar(&q, ".")) {
+        if (!nome(&q)) return 0;
+        consumir(&q);
+    }
+    if (!aceita(&q, "<")) {
+        if (!aceita(&q, "(")) return 0;
+        if (abertura) *abertura = q.posicao;
+        return 1;
+    }
+    for (i = q.posicao; i < q.lexico->quantidade_tokens; ++i) {
+        const Token *t = &q.lexico->tokens[i];
+        size_t j;
+        if (igual_token(&q, t, "<")) ++nivel;
+        else if (t->tamanho && q.entrada[t->inicio] == '>') {
+            for (j = 0; j < t->tamanho && q.entrada[t->inicio + j] == '>'; ++j)
+                --nivel;
+            if (nivel <= 0) {
+                if (nivel != 0 || j != t->tamanho) return 0;
+                q.posicao = i + 1;
+                if (!aceita(&q, "(")) return 0;
+                if (abertura) *abertura = q.posicao;
+                return 1;
+            }
+        } else if (igual_token(&q, t, ";") || igual_token(&q, t, "=")) return 0;
+    }
+    return 0;
 }
 
 static NoSintatico *padrao(Parser *p) {
@@ -1210,7 +1301,7 @@ static NoSintatico *padrao(Parser *p) {
                 } else if (nome(p) && proximo(p, ":")) {
                     filho(p, no, folha(p, NO_NOME));
                     consumir(p);
-                }
+                } else if (!mapa) tomar(p, ":");
                 filho(p, no, padrao(p));
             }
             if (!tomar(p, ",")) break;
@@ -1227,7 +1318,7 @@ static NoSintatico *padrao(Parser *p) {
                aceita(p, ">") || aceita(p, ">=")) {
         consumir(p);
         filho(p, no, expressao(p, 11));
-    } else if (possivel_tipo(p) || (nome(p) && proximo(p, "("))) {
+    } else if (possivel_tipo(p) || inicia_padrao_objeto(p, NULL)) {
         filho(p, no, tipo(p));
         if (tomar(p, "(")) {
             while (!fim(p) && !aceita(p, ")")) {
@@ -1235,7 +1326,7 @@ static NoSintatico *padrao(Parser *p) {
                 if (nome(p) && proximo(p, ":")) {
                     filho(p, no, folha(p, NO_NOME));
                     consumir(p);
-                }
+                } else tomar(p, ":");
                 filho(p, no, padrao(p));
                 if (!tomar(p, ",")) break;
                 if (p->posicao == antes) break;

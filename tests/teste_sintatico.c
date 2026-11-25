@@ -151,6 +151,27 @@ static void verificar_linha_interpolacao_multilinha(void) {
     liberar_resultado_lexico(&lexico);
 }
 
+static void verificar_genericos_e_deslocamento(void) {
+    const char *fonte = "void f() { Map<String, List<int>> x = {}; var y = a >> b; }";
+    const char *tipo_texto = strstr(fonte, "Map<String, List<int>>");
+    const char *expressao_texto = strstr(fonte, "a >> b");
+    const NoSintatico *tipo_no, *operacao;
+    ResultadoLexico lexico;
+    ResultadoSintatico sintatico;
+    VERIFICAR(analisar_lexico((const unsigned char *)fonte, strlen(fonte), &lexico));
+    VERIFICAR(analisar_sintatico((const unsigned char *)fonte, strlen(fonte), &lexico, &sintatico));
+    VERIFICAR(sintatico.valido);
+    tipo_no = procurar_faixa(sintatico.raiz, NO_TIPO, (size_t)(tipo_texto - fonte),
+                             (size_t)(tipo_texto - fonte) + strlen("Map<String, List<int>>"));
+    operacao = procurar_faixa(sintatico.raiz, NO_OPERACAO, (size_t)(expressao_texto - fonte),
+                              (size_t)(expressao_texto - fonte) + strlen("a >> b"));
+    VERIFICAR(tipo_no && operacao && operacao->quantidade_filhos == 2);
+    VERIFICAR(operacao->operador_inicio == (size_t)(strstr(expressao_texto, ">>") - fonte));
+    VERIFICAR(operacao->operador_fim == operacao->operador_inicio + 2);
+    liberar_resultado_sintatico(&sintatico);
+    liberar_resultado_lexico(&lexico);
+}
+
 static void verificar_condicional_com_atribuicao(void) {
     const char *fonte = "void f() { var x = a ? b : c = d; }";
     const char *trecho = strstr(fonte, "a ? b : c = d");
@@ -330,7 +351,53 @@ static void verificar_associatividade_atribuicoes(void) {
         }
 }
 
+static void verificar_unarios_incompletos(void) {
+    static const char *const operadores[] = {"!", "~", "-", "++", "--", "await", "throw"};
+    size_t i;
+    for (i = 0; i < sizeof(operadores) / sizeof(operadores[0]); ++i) {
+        char fonte[96];
+        snprintf(fonte, sizeof(fonte), "void f() { var x = %s ; print(1); }", operadores[i]);
+        verificar_familia(fonte, 0, NO_CHAMADA);
+    }
+}
+
 int main(void) {
+    verificar_familia("void f() { Point(x: a) = value; }", 1, NO_PADRAO);
+    verificar_familia("void f() { p.Point<int>(x: a) = value; }", 1, NO_PADRAO);
+    verificar_familia("void f() { Point<void Function(int)>(x: a) = value; }", 1, NO_PADRAO);
+    verificar_familia("void f() { Point(:a) = value; }", 1, NO_PADRAO);
+    verificar_familia("void f() { (:a) = value; }", 1, NO_PADRAO);
+    verificar_expressao("void f() { [a, b] = value; }", "[a, b] = value",
+                       NO_ATRIBUICAO, NO_PADRAO, NO_NOME, "=");
+    verificar_familia("void f() { <int>[a, ...b] = value; }", 1, NO_PADRAO);
+    verificar_familia("void f() { var x = ({'k': a} = value); }", 1, NO_PADRAO);
+    verificar_familia("void f() { var x = a ? [b] = c : d; print(1); }", 0, NO_CHAMADA);
+    verificar_familia("void f() { var x = a ? ([b] = c) : d; }", 1, NO_PADRAO);
+    verificar_familia("void f() { f(x + 1) = value; print(1); }", 0, NO_CHAMADA);
+    verificar_expressao("void f() { Point(x: a) = value; }", "Point(x: a) = value",
+                       NO_ATRIBUICAO, NO_PADRAO, NO_NOME, "=");
+    verificar_genericos_e_deslocamento();
+    verificar_unarios_incompletos();
+    verificar_familia("void f() { var xs = [1, ...?ys, if (ok) 2 else 3, for (var x in ys) x]; }", 1, NO_COLECAO);
+    verificar_familia("void f() { var m = {?k: ?v, 'a': 1, ...rest}; }", 1, NO_COLECAO);
+    verificar_familia("void f() { var a = (); var b = (1,); var c = (x: 1,); var d = (a, b,); }", 1, NO_REGISTRO);
+    verificar_familia("void f() { var x = switch (v) { _ => 1, }; }", 1, NO_SWITCH);
+    verificar_familia("void f() { var x = [1,,2]; print(1); }", 0, NO_CHAMADA);
+    verificar_familia("void f() { var x = f(a:); print(1); }", 0, NO_CHAMADA);
+    verificar_familia("void f() { var x = (a,,b); print(1); }", 0, NO_CHAMADA);
+    verificar_familia("void f() { var x = a ? : b; print(1); }", 0, NO_CHAMADA);
+    verificar_familia("void f() { var x = switch (v) { _ 1 }; print(1); }", 0, NO_CHAMADA);
+    verificar_familia("void f() { var x = a +", 0, NO_OPERACAO);
+    verificar_expressao("void f() { var x = !a && b; }", "!a && b", NO_OPERACAO,
+                       NO_OPERACAO, NO_NOME, "&&");
+    verificar_expressao("void f() { var x = -a * b; }", "-a * b", NO_OPERACAO,
+                       NO_OPERACAO, NO_NOME, "*");
+    verificar_expressao("void f() { var x = await f() + b; }", "await f() + b", NO_OPERACAO,
+                       NO_OPERACAO, NO_NOME, "+");
+    verificar_expressao("void f() { var x = a! + b; }", "a! + b", NO_OPERACAO,
+                       NO_OPERACAO, NO_NOME, "+");
+    verificar_expressao("void f() { var x = a is ! T; }", "a is ! T", NO_OPERACAO,
+                       NO_NOME, NO_TIPO, "is !");
     verificar_familia("void f() { const [a] = b; print(1); }", 0, NO_CHAMADA);
     verificar_familia("void f() { const (a,) = b; print(1); }", 0, NO_CHAMADA);
     verificar_familia("void f() { var x = const [a] = b; print(1); }", 0, NO_CHAMADA);

@@ -6,7 +6,7 @@ certifica conformidade integral da issue #5.
 
 | Produção ou alternativa | Cobertura automatizada | Pendente |
 |---|---|---|
-| Operadores binários e de atribuição | `verificar_operadores_binarios` verifica os 35 operadores, operandos, categoria e faixa na API; `verificar_matriz_precedencia` verifica pares dos 21 operadores binários, exceto repetições relacionais e de igualdade; `teste_cli.cmake` verifica cada operador e operando ausente | Alvos inválidos de atribuição e padrões; combinações não associativas |
+| Operadores binários e de atribuição | `verificar_operadores_binarios` verifica os 35 operadores, operandos, categoria e faixa na API; a matriz verifica todos os pares binários, rejeita pares não associativos e verifica a associação à direita de pares de atribuições; a CLI verifica operadores e operandos ausentes | Alvos inválidos de atribuição e padrões |
 | Condicional | Associação à direita, atribuição no ramo falso e cascata no ramo verdadeiro | Outras combinações de ramos, erros e recuperação pela CLI |
 | `throw` | Operando composto, posição inválida em operando binário | Cascatas, condicionais e recuperação pela CLI |
 | Incremento | Nomes e acessos válidos; literal, coleção e agrupamentos inválidos | Demais seletores, posições, faixas e CLI |
@@ -17,7 +17,9 @@ certifica conformidade integral da issue #5.
 | Símbolos e funções anônimas | API e CLI verificam `#void`, operadores de símbolo, gerador `sync*` e rejeitam `#=`, `sync =>` e `async* =>` | Outros operadores e formas genéricas, AST e faixas |
 | Seletores e atribuições compostas | API e CLI rejeitam `a.[b]`, seletor após incremento e atribuição composta a padrão | Demais alternativas e recuperação aninhada |
 | Seletores após argumentos de tipo | API verifica `f<T>[0]` e sua AST, acesso nulo, asserção e cascata; rejeita `a++<T>` | Demais ambiguidades entre genéricos e comparações |
+| Atribuição de padrões | API verifica padrões de lista, mapa, registro e objeto, inclusive tipo qualificado, argumentos de função e campo abreviado; CLI verifica padrão de objeto | Outras alternativas de padrão, erros e faixas aninhadas |
 | Operadores de tipo | `is!`, `as` e rejeição de `as !T` | Tipos e operadores em todos os contextos, faixas e CLI |
+| Unários e `super` | API verifica precedência de prefixos e pós-fixos, operandos ausentes e formas válidas e inválidas de `super`; CLI cobre várias formas inválidas | Todas as combinações com seletores e contextos |
 
 Cada linha pendente precisa ser desdobrada em casos válidos e inválidos e
 confrontada com a gramática antes de considerar a cobertura completa.
