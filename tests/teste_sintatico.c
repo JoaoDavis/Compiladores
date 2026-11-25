@@ -250,11 +250,17 @@ int main(void) {
     verificar_familia("void f() { a ? b..x : c; print(1); }", 0, NO_CHAMADA);
     verificar_familia("void f() { a ? (b..x) : c; }", 1, NO_CONDICIONAL);
     verificar_familia("void f() { var x = a as !T; print(1); }", 0, NO_CHAMADA);
+    verificar_familia("void f() { var x = f<> + 1; print(1); }", 0, NO_CHAMADA);
     verificar_expressao("void f() { a as T; }", "a as T",
                        NO_OPERACAO, NO_NOME, NO_TIPO, "as");
+    verificar_expressao("void f() { var x = f<int> + 1; }", "f<int> + 1",
+                       NO_OPERACAO, NO_ACESSO, NO_LITERAL, "+");
     verificar_expressao("void f() { var x = a < b && c > -d; }",
                        "a < b && c > -d", NO_OPERACAO,
                        NO_OPERACAO, NO_OPERACAO, "&&");
+    verificar_expressao("void f() { var x = a < b || c > -d; }",
+                       "a < b || c > -d", NO_OPERACAO,
+                       NO_OPERACAO, NO_OPERACAO, "||");
     verificar_instanciacao();
     verificar_familia("void f() { new C; print(1); }", 0, NO_CHAMADA);
     verificar_familia("void f() { var x = const C; print(1); }", 0, NO_CHAMADA);

@@ -19,6 +19,14 @@ foreach(operador IN LISTS operadores)
     endif()
 endforeach()
 
+file(WRITE "${entrada}"
+    "void f() { var x = f<int> + 1; var y = a < b && c > -d; }")
+execute_process(COMMAND "${PROGRAMA}" "${entrada}"
+    RESULT_VARIABLE status OUTPUT_VARIABLE saida)
+if(NOT status EQUAL 0 OR NOT saida MATCHES "Resultado: sintaxe valida")
+    message(FATAL_ERROR "CLI confundiu tipos genericos e comparacoes: ${saida}")
+endif()
+
 file(WRITE "${entrada}" "void main() { new C; print(1); }")
 execute_process(COMMAND "${PROGRAMA}" "${entrada}"
     RESULT_VARIABLE status OUTPUT_VARIABLE saida)

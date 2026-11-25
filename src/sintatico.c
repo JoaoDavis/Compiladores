@@ -738,6 +738,46 @@ static NoSintatico *primaria(Parser *p) {
     return no;
 }
 
+/* Verifica a producao sem alterar a posicao, os diagnosticos ou a AST reais. */
+static int lista_tipos_termina_em(Parser *p, size_t fim_posicao) {
+    Parser *sonda = malloc(sizeof(*sonda));
+    ResultadoSintatico *resultado = calloc(1, sizeof(*resultado));
+    size_t i;
+    int valido, falhou;
+    if (proximo(p, ">")) {
+        free(sonda);
+        free(resultado);
+        return 0;
+    }
+    if (!sonda || !resultado) {
+        free(sonda);
+        free(resultado);
+        longjmp(p->falha_alocacao, 1);
+    }
+    *sonda = *p;
+    sonda->resultado = resultado;
+    sonda->alocados = NULL;
+    sonda->quantidade_alocados = sonda->capacidade_alocados = 0;
+    sonda->tipo_em_expressao = 0;
+    falhou = setjmp(sonda->falha_alocacao);
+    if (!falhou) lista_tipos(sonda, "<", ">");
+    valido = !falhou && !resultado->quantidade_erros &&
+             sonda->posicao == fim_posicao && !sonda->gt_pendente &&
+             !sonda->igual_pendente;
+    for (i = 0; i < sonda->quantidade_alocados; ++i) {
+        if (sonda->alocados[i]) {
+            free(sonda->alocados[i]->filhos);
+            free(sonda->alocados[i]);
+        }
+    }
+    free(sonda->alocados);
+    free(resultado->erros);
+    free(resultado);
+    free(sonda);
+    if (falhou) longjmp(p->falha_alocacao, 1);
+    return valido;
+}
+
 static int argumentos_tipo_em_seletor(Parser *p) {
     size_t i;
     int nivel = 0;
@@ -751,9 +791,13 @@ static int argumentos_tipo_em_seletor(Parser *p) {
             for (j = 0; j < t->tamanho && p->entrada[t->inicio + j] == '>'; ++j)
                 --nivel;
             if (nivel <= 0) {
+                Parser seguinte = *p;
                 if (j != t->tamanho ||
                     i + 1 >= p->lexico->quantidade_tokens) return 0;
                 t = &p->lexico->tokens[i + 1];
+                seguinte.posicao = i + 1;
+                if (precedencia(&seguinte) > 1)
+                    return lista_tipos_termina_em(p, i + 1);
                 return igual_token(p, t, "(") || igual_token(p, t, ".") ||
                        igual_token(p, t, ";") || igual_token(p, t, ",") ||
                        igual_token(p, t, ")") || igual_token(p, t, "]") ||

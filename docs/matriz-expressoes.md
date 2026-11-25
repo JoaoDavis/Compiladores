@@ -11,7 +11,7 @@ certifica conformidade integral da issue #5.
 | `throw` | Operando composto, posição inválida em operando binário | Cascatas, condicionais e recuperação pela CLI |
 | Incremento | Nomes e acessos válidos; literal, coleção e agrupamentos inválidos | Demais seletores, posições, faixas e CLI |
 | Instanciação explícita | Argumentos obrigatórios, faixa de chamada, recuperação e CLI | Designações e argumentos genéricos e nomeados |
-| Cascatas e seletores | Exemplos de chamadas, índices, atribuições, aninhamento e cascata nula | Todas as alternativas e combinações da gramática, faixas e recuperação; desambiguar `f<int> + 1` de comparações sem aceitar falsos argumentos de tipo |
+| Cascatas e seletores | Exemplos de chamadas, índices, atribuições, aninhamento, cascata nula e `f<int> + 1` junto de comparações | Todas as alternativas e combinações da gramática, faixas e recuperação; auditar a desambiguação de genéricos e tipos complexos |
 | Primárias, literais, funções e `switch` | Exemplos representativos nos testes da API | Matriz de alternativas, entradas inválidas, AST e CLI |
 | Operadores de tipo | `is!`, `as` e rejeição de `as !T` | Tipos e operadores em todos os contextos, faixas e CLI |
 
