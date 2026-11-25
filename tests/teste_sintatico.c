@@ -279,6 +279,9 @@ static void verificar_matriz_precedencia(void) {
 }
 
 int main(void) {
+    verificar_familia("void f() { var s = 'primeira' 'ola $nome'; }", 1, NO_INTERPOLACAO);
+    verificar_familia("void f() { var x = const (a); print(1); }", 0, NO_CHAMADA);
+    verificar_familia("void f() { var x = const (a,); var y = const (name: a); }", 1, NO_REGISTRO);
     verificar_faixas_tipos_declarados();
     verificar_matriz_precedencia();
     verificar_condicional_com_atribuicao();

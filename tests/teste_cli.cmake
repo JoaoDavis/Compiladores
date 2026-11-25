@@ -1,4 +1,17 @@
 set(entrada "${PASTA}/teste_cli.dart")
+file(WRITE "${entrada}" "void f() { var x = const (a); print(1); }")
+execute_process(COMMAND "${PROGRAMA}" "${entrada}" RESULT_VARIABLE status OUTPUT_VARIABLE saida)
+if(NOT status EQUAL 0 OR NOT saida MATCHES "Registro constante esperado"
+   OR NOT saida MATCHES "Resultado: sintaxe invalida")
+    message(FATAL_ERROR "CLI aceitou agrupamento constante: ${saida}")
+endif()
+
+file(WRITE "${entrada}" "void f() { var x = const (a,); var s = 'a' 'ola $nome'; }")
+execute_process(COMMAND "${PROGRAMA}" "${entrada}" RESULT_VARIABLE status OUTPUT_VARIABLE saida)
+if(NOT status EQUAL 0 OR NOT saida MATCHES "Resultado: sintaxe valida")
+    message(FATAL_ERROR "CLI rejeitou registro constante ou strings adjacentes: ${saida}")
+endif()
+
 file(WRITE "${entrada}" "typedef F = int Function(String x, {required int count}); typedef R = (int x, {String name});")
 execute_process(COMMAND "${PROGRAMA}" "${entrada}" RESULT_VARIABLE status OUTPUT_VARIABLE saida)
 if(NOT status EQUAL 0 OR NOT saida MATCHES "Resultado: sintaxe valida")

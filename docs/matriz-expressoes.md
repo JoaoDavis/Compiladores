@@ -13,6 +13,7 @@ certifica conformidade integral da issue #5.
 | Instanciação explícita | Argumentos obrigatórios, faixa de chamada, recuperação e CLI | Designações e argumentos genéricos e nomeados |
 | Cascatas e seletores | Exemplos de chamadas, índices, atribuições, aninhamento, cascata nula e `f<int> + 1` junto de comparações | Todas as alternativas e combinações da gramática, faixas e recuperação; auditar a desambiguação de genéricos e tipos complexos |
 | Primárias, literais, funções e `switch` | Exemplos representativos nos testes da API | Matriz de alternativas, entradas inválidas, AST e CLI |
+| Strings adjacentes e registros constantes | API verifica interpolação em segmento adjacente e registros constantes; CLI verifica aceitação e rejeição de `const (a)` | Conferir demais alternativas, faixas e recuperação |
 | Operadores de tipo | `is!`, `as` e rejeição de `as !T` | Tipos e operadores em todos os contextos, faixas e CLI |
 
 Cada linha pendente precisa ser desdobrada em casos válidos e inválidos e

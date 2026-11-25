@@ -528,7 +528,7 @@ static NoSintatico *fatia(Parser *p, TipoNoSintatico tipo,
     return no;
 }
 
-static NoSintatico *string_literal(Parser *p) {
+static NoSintatico *segmento_string(Parser *p) {
     if (!entrar(p)) return folha(p, NO_RECUPERADO);
     NoSintatico *no = novo(p, NO_STRING);
     if (strcmp(atual(p)->tipo, "STRING_INTERPOLADA_ABERTURA") == 0) {
@@ -594,15 +594,18 @@ static NoSintatico *string_literal(Parser *p) {
             filho(p, no, fatia(p, NO_LITERAL, t->inicio + inicio_texto,
                                t->inicio + t->tamanho, t->linha));
     }
-    while (strncmp(atual(p)->tipo, "STRING_", 7) == 0 &&
-           strcmp(atual(p)->tipo, "STRING_INTERPOLADA_TEXTO") != 0 &&
-           strcmp(atual(p)->tipo, "STRING_INTERPOLADA_FECHAMENTO") != 0) {
-        if (strcmp(atual(p)->tipo, "STRING_INTERPOLADA_ABERTURA") == 0)
-            filho(p, no, string_literal(p));
-        else filho(p, no, folha(p, NO_LITERAL));
-    }
     encerrar(p, no);
     --p->profundidade;
+    return no;
+}
+
+static NoSintatico *string_literal(Parser *p) {
+    NoSintatico *no = segmento_string(p);
+    while (strncmp(atual(p)->tipo, "STRING_", 7) == 0 &&
+           strcmp(atual(p)->tipo, "STRING_INTERPOLADA_TEXTO") != 0 &&
+           strcmp(atual(p)->tipo, "STRING_INTERPOLADA_FECHAMENTO") != 0)
+        filho(p, no, segmento_string(p));
+    encerrar(p, no);
     return no;
 }
 
@@ -702,8 +705,13 @@ static NoSintatico *primaria(Parser *p) {
         if (aceita(p, "[") || aceita(p, "{"))
             filho(p, no, colecao(p, aceita(p, "[") ? "]" : "}"));
         else if (aceita(p, "(")) {
+            NoSintatico *registro = primaria(p);
             no->tipo = NO_REGISTRO;
-            filho(p, no, argumentos(p));
+            if (registro->tipo != NO_REGISTRO) {
+                erro(p, "registro", "Registro constante esperado");
+                no->recuperado = 1;
+            }
+            filho(p, no, registro);
         } else exigir(p, "colecao", no);
         encerrar(p, no);
     } else if (aceita(p, "new") || aceita(p, "const")) {
