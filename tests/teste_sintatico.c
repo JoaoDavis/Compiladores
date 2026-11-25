@@ -113,6 +113,22 @@ static void verificar_condicional_associativo(void) {
     liberar_resultado_lexico(&lexico);
 }
 
+static void verificar_condicional_com_atribuicao(void) {
+    const char *fonte = "void f() { var x = a ? b : c = d; }";
+    const char *trecho = strstr(fonte, "a ? b : c = d");
+    ResultadoLexico lexico;
+    ResultadoSintatico sintatico;
+    const NoSintatico *no;
+    VERIFICAR(analisar_lexico((const unsigned char *)fonte, strlen(fonte), &lexico));
+    VERIFICAR(analisar_sintatico((const unsigned char *)fonte, strlen(fonte), &lexico, &sintatico));
+    VERIFICAR(sintatico.valido);
+    no = procurar_faixa(sintatico.raiz, NO_CONDICIONAL, (size_t)(trecho - fonte),
+                        (size_t)(trecho - fonte) + strlen("a ? b : c = d"));
+    VERIFICAR(no && no->quantidade_filhos == 3 && no->filhos[2]->tipo == NO_ATRIBUICAO);
+    liberar_resultado_sintatico(&sintatico);
+    liberar_resultado_lexico(&lexico);
+}
+
 static void verificar_familia(const char *fonte, int valido,
                              TipoNoSintatico categoria) {
     ResultadoLexico lexico;
@@ -221,10 +237,14 @@ static void verificar_operadores_binarios(void) {
 }
 
 int main(void) {
+    verificar_condicional_com_atribuicao();
     verificar_operadores_binarios();
     verificar_throw();
     verificar_familia("void f() { 1++; print(1); }", 0, NO_CHAMADA);
     verificar_familia("void f() { ++1; print(1); }", 0, NO_CHAMADA);
+    verificar_familia("void f() { ++[a]; print(1); }", 0, NO_CHAMADA);
+    verificar_familia("void f() { (a,b)++; print(1); }", 0, NO_CHAMADA);
+    verificar_familia("void f() { ++(a); print(1); }", 0, NO_CHAMADA);
     verificar_familia("void f() { ++x; obj.x--; }", 1, NO_OPERACAO);
     verificar_familia("void f() { var x = a + throw b; print(1); }", 0, NO_CHAMADA);
     verificar_familia("void f() { a ? b..x : c; print(1); }", 0, NO_CHAMADA);

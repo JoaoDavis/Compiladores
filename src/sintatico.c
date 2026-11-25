@@ -579,6 +579,9 @@ static NoSintatico *string_literal(Parser *p) {
 }
 
 static int atribuivel(const NoSintatico *no);
+static int atribuivel_incremento(const NoSintatico *no) {
+    return no && (no->tipo == NO_NOME || no->tipo == NO_ACESSO);
+}
 
 static NoSintatico *primaria(Parser *p) {
     NoSintatico *no;
@@ -714,7 +717,8 @@ static NoSintatico *primaria(Parser *p) {
             int incremento = aceita(p, "++") || aceita(p, "--");
             consumir(p);
             filho(p, no, expressao(p, lancamento ? 1 : 15));
-            if (incremento && no->quantidade_filhos && !atribuivel(no->filhos[0])) {
+            if (incremento && no->quantidade_filhos &&
+                !atribuivel_incremento(no->filhos[0])) {
                 erro(p, "expressao atribuivel", "Operando de incremento invalido");
                 no->recuperado = 1;
             }
@@ -906,7 +910,7 @@ static NoSintatico *continuar_expressao(Parser *p, NoSintatico *esq,
                    16 >= min_prec) {
             no = novo(p, NO_OPERACAO);
             no->inicio = esq->inicio; no->linha = esq->linha;
-            if (!aceita(p, "!") && !atribuivel(esq)) {
+            if (!aceita(p, "!") && !atribuivel_incremento(esq)) {
                 erro(p, "expressao atribuivel", "Operando de incremento invalido");
                 no->recuperado = 1;
             }
@@ -923,7 +927,9 @@ static NoSintatico *continuar_expressao(Parser *p, NoSintatico *esq,
             filho(p, no, expressao(p, 1));
             --p->sem_cascata;
             exigir(p, ":", no);
-            filho(p, no, expressao(p, 3));
+            ++p->sem_cascata;
+            filho(p, no, expressao(p, 1));
+            --p->sem_cascata;
         } else if ((aceita(p, "..") || aceita(p, "?..")) &&
                    min_prec <= 2 && !p->sem_cascata) {
             no = novo(p, NO_CASCATA);

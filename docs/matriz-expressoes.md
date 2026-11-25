@@ -1,0 +1,19 @@
+# Matriz de expressões Dart 3.6
+
+Referência: `tools/spec_parser/Dart.g` na tag `3.6.0`, conforme
+[escopo sintático](analise-sintatica.md). Esta matriz está em construção e não
+certifica conformidade integral da issue #5.
+
+| Produção ou alternativa | Cobertura automatizada | Pendente |
+|---|---|---|
+| Operadores binários e de atribuição | `verificar_operadores_binarios` verifica os 35 operadores, operandos, categoria e faixa na API; `teste_cli.cmake` verifica cada operador e operando ausente | Combinações de precedência e associatividade para todas as alternativas; alvos inválidos de atribuição |
+| Condicional | Associação à direita, atribuição no ramo falso e cascata no ramo verdadeiro | Outras combinações de ramos, erros e recuperação pela CLI |
+| `throw` | Operando composto, posição inválida em operando binário | Cascatas, condicionais e recuperação pela CLI |
+| Incremento | Nomes e acessos válidos; literal, coleção e agrupamentos inválidos | Demais seletores, posições, faixas e CLI |
+| Instanciação explícita | Argumentos obrigatórios, faixa de chamada, recuperação e CLI | Designações e argumentos genéricos e nomeados |
+| Cascatas e seletores | Exemplos de chamadas, índices, atribuições, aninhamento e cascata nula | Todas as alternativas e combinações da gramática, faixas e recuperação |
+| Primárias, literais, funções e `switch` | Exemplos representativos nos testes da API | Matriz de alternativas, entradas inválidas, AST e CLI |
+| Operadores de tipo | `is!`, `as` e rejeição de `as !T` | Tipos e operadores em todos os contextos, faixas e CLI |
+
+Cada linha pendente precisa ser desdobrada em casos válidos e inválidos e
+confrontada com a gramática antes de considerar a cobertura completa.
