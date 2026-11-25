@@ -17,6 +17,7 @@ typedef struct {
     unsigned profundidade;
     int tipo_em_expressao;
     int sem_cascata;
+    int super_unario;
     jmp_buf falha_alocacao;
     NoSintatico **alocados;
     size_t quantidade_alocados, capacidade_alocados;
@@ -548,6 +549,17 @@ static int cifrao_escapado(const unsigned char *texto, size_t inicio, size_t pos
     return barras % 2 != 0;
 }
 
+static size_t linha_na_string(const Parser *p, const Token *t, size_t deslocamento,
+                              size_t *cursor, size_t *linha) {
+    while (*cursor < deslocamento) {
+        unsigned char c = p->entrada[t->inicio + *cursor];
+        if (c == '\r' || (c == '\n' && (*cursor == 0 ||
+            p->entrada[t->inicio + *cursor - 1] != '\r'))) ++*linha;
+        ++*cursor;
+    }
+    return *linha;
+}
+
 static NoSintatico *segmento_string(Parser *p) {
     if (!entrar(p)) return folha(p, NO_RECUPERADO);
     NoSintatico *no = novo(p, NO_STRING);
@@ -574,7 +586,7 @@ static NoSintatico *segmento_string(Parser *p) {
         else exigir(p, "fechamento de string", no);
     } else {
         const Token *t = atual(p);
-        size_t i, inicio_texto = 0;
+        size_t i, inicio_texto = 0, cursor_linha = 0, linha = t->linha;
         consumir(p);
         if (t->tamanho && p->entrada[t->inicio] != 'r' &&
             p->entrada[t->inicio] != 'R') {
@@ -599,11 +611,11 @@ static NoSintatico *segmento_string(Parser *p) {
                             p->entrada[t->inicio + j] == '_')) ++j;
                     if (i > inicio_texto)
                         filho(p, no, fatia(p, NO_LITERAL, t->inicio + inicio_texto,
-                                           t->inicio + i, t->linha));
+                                           t->inicio + i, linha_na_string(p, t, inicio_texto, &cursor_linha, &linha)));
                     inter = fatia(p, NO_INTERPOLACAO, t->inicio + i,
-                                  t->inicio + j, t->linha);
+                                  t->inicio + j, linha_na_string(p, t, i, &cursor_linha, &linha));
                     filho(p, inter, fatia(p, NO_NOME, t->inicio + i + 1,
-                                          t->inicio + j, t->linha));
+                                          t->inicio + j, linha));
                     filho(p, no, inter);
                     inicio_texto = j;
                     i = j - 1;
@@ -612,7 +624,7 @@ static NoSintatico *segmento_string(Parser *p) {
         }
         if (inicio_texto < t->tamanho)
             filho(p, no, fatia(p, NO_LITERAL, t->inicio + inicio_texto,
-                               t->inicio + t->tamanho, t->linha));
+                               t->inicio + t->tamanho, linha_na_string(p, t, inicio_texto, &cursor_linha, &linha)));
     }
     encerrar(p, no);
     --p->profundidade;
@@ -799,7 +811,9 @@ static NoSintatico *primaria(Parser *p) {
         {
             int lancamento = aceita(p, "throw");
             int incremento = aceita(p, "++") || aceita(p, "--");
+            int permite_super = aceita(p, "-") || aceita(p, "~");
             consumir(p);
+            p->super_unario = permite_super && aceita(p, "super");
             filho(p, no, expressao(p, lancamento ? 1 : 15));
             if (incremento && no->quantidade_filhos &&
                 !atribuivel_incremento(p, no->filhos[0])) {
@@ -922,6 +936,9 @@ static int argumentos_tipo_em_padrao(Parser *p) {
 
 static int atribuivel(const Parser *p, const NoSintatico *no) {
     if (!no) return 0;
+    if ((no->tipo == NO_REGISTRO || no->tipo == NO_COLECAO) &&
+        no->fim - no->inicio >= 5 &&
+        memcmp(p->entrada + no->inicio, "const", 5) == 0) return 0;
     if (atribuivel_incremento(p, no) || no->tipo == NO_REGISTRO ||
         no->tipo == NO_COLECAO) return 1;
     if (no->tipo == NO_EXPRESSAO && no->quantidade_filhos == 1)
@@ -931,6 +948,8 @@ static int atribuivel(const Parser *p, const NoSintatico *no) {
 
 static NoSintatico *continuar_expressao(Parser *p, NoSintatico *esq,
                                         int min_prec);
+static int operador_no(const Parser *p, const NoSintatico *no,
+                       const char *operador);
 
 static NoSintatico *secao_cascata(Parser *p) {
     NoSintatico *seletor;
@@ -953,6 +972,10 @@ static NoSintatico *secao_cascata(Parser *p) {
         return seletor;
     }
     seletor = continuar_expressao(p, seletor, 16);
+    if (operador_no(p, seletor, "++") || operador_no(p, seletor, "--")) {
+        erro(p, "seletor de cascata", "Incremento nao permitido em cascata");
+        seletor->recuperado = 1;
+    }
     if (precedencia(p) == 1) {
         NoSintatico *atribuicao = novo(p, NO_ATRIBUICAO);
         if (!atribuivel_incremento(p, seletor)) {
@@ -993,12 +1016,34 @@ static int operacao_nao_associativa(const Parser *p, const NoSintatico *no,
     return 0;
 }
 
+static int nome_tipo_construtor(const Parser *p, const NoSintatico *no) {
+    if (no->tipo == NO_ACESSO && no->operador_inicio < p->tamanho &&
+        p->entrada[no->operador_inicio] == '<' && no->quantidade_filhos >= 1)
+        no = no->filhos[0];
+    if (no->tipo == NO_NOME) return atribuivel_incremento(p, no);
+    return no->tipo == NO_ACESSO && no->quantidade_filhos == 2 &&
+           no->operador_inicio < p->tamanho &&
+           p->entrada[no->operador_inicio] == '.' &&
+           no->filhos[0]->tipo == NO_NOME && no->filhos[1]->tipo == NO_NOME &&
+           atribuivel_incremento(p, no->filhos[0]);
+}
+
 static NoSintatico *continuar_expressao(Parser *p, NoSintatico *esq,
                                         int min_prec) {
     if (!esq) return NULL;
     for (;;) {
         int prec;
         NoSintatico *no;
+        if (esq->tipo == NO_NOME && !esq->recuperado &&
+            esq->fim - esq->inicio == 5 &&
+            memcmp(p->entrada + esq->inicio, "super", 5) == 0 &&
+            (aceita(p, "?.") || aceita(p, "?") || aceita(p, "!") ||
+             aceita(p, "++") || aceita(p, "--") || aceita(p, "..") ||
+             aceita(p, "?..") || aceita(p, "is") || aceita(p, "as") ||
+             (precedencia(p) > 0 && precedencia(p) < 7))) {
+            erro(p, "seletor ou operador de super", "Uso invalido de super");
+            esq->recuperado = 1;
+        }
         if (esq->tipo == NO_CASCATA && !aceita(p, "..") &&
             !aceita(p, "?..")) break;
         if ((operador_no(p, esq, "++") || operador_no(p, esq, "--")) &&
@@ -1025,12 +1070,17 @@ static NoSintatico *continuar_expressao(Parser *p, NoSintatico *esq,
             marcar_operador(p, no);
             filho(p, no, argumentos(p));
         } else if ((aceita(p, ".") || aceita(p, "?.")) && 16 >= min_prec) {
+            int seletor_nulo = aceita(p, "?.");
             no = novo(p, NO_ACESSO);
             no->inicio = esq->inicio; no->linha = esq->linha;
             filho(p, no, esq);
             marcar_operador(p, no);
             consumir(p);
-            if (nome(p) || aceita(p, "this") || aceita(p, "new"))
+            if (aceita(p, "new") && !seletor_nulo && !nome_tipo_construtor(p, esq)) {
+                erro(p, "nome de tipo", "Construtor exige nome de tipo");
+                no->recuperado = 1;
+            }
+            if (nome(p) || (!seletor_nulo && aceita(p, "new")))
                 filho(p, no, folha(p, NO_NOME));
             else exigir(p, "membro", no);
         } else if ((aceita(p, "[") ||
@@ -1105,8 +1155,14 @@ static NoSintatico *continuar_expressao(Parser *p, NoSintatico *esq,
             } else consumir(p);
             if (operador_tipo) {
                 int anterior = p->tipo_em_expressao;
+                int void_invalido = aceita(p, "void") && !proximo(p, "Function");
+                NoSintatico *tipo_operando;
                 p->tipo_em_expressao = 1;
-                filho(p, no, tipo(p));
+                if (void_invalido)
+                    erro(p, "tipo diferente de void", "Tipo invalido no operador");
+                tipo_operando = tipo(p);
+                if (void_invalido) tipo_operando->recuperado = 1;
+                filho(p, no, tipo_operando);
                 p->tipo_em_expressao = anterior;
             } else filho(p, no, expressao(p, prec + (prec == 1 ? 0 : 1)));
         } else break;
@@ -1118,12 +1174,20 @@ static NoSintatico *continuar_expressao(Parser *p, NoSintatico *esq,
 
 static NoSintatico *expressao(Parser *p, int min_prec) {
     int throw_invalido = aceita(p, "throw") && min_prec > 3;
+    int permite_super = p->super_unario;
     NoSintatico *no;
+    p->super_unario = 0;
     if (throw_invalido)
         erro(p, "expressao entre parenteses", "Throw nao permitido neste operando");
     no = primaria(p);
     if (throw_invalido && no) no->recuperado = 1;
-    return continuar_expressao(p, no, min_prec);
+    no = continuar_expressao(p, no, min_prec);
+    if (!permite_super && no->tipo == NO_NOME && no->fim - no->inicio == 5 &&
+        memcmp(p->entrada + no->inicio, "super", 5) == 0) {
+        erro(p, "seletor ou operador", "Super isolado nao e uma expressao");
+        no->recuperado = 1;
+    }
+    return no;
 }
 
 static NoSintatico *padrao(Parser *p) {
@@ -1350,12 +1414,18 @@ static NoSintatico *parametros(Parser *p) {
 
 static NoSintatico *variavel(Parser *p, int tem_tipo) {
     NoSintatico *no = novo(p, NO_VARIAVEL);
+    int constante;
     if (tomar(p, "late")) tem_tipo = 1;
+    constante = aceita(p, "const");
     if (aceita(p, "var") || aceita(p, "final") || aceita(p, "const")) {
         consumir(p);
         if (possivel_tipo(p)) filho(p, no, tipo(p));
     } else if (tem_tipo) filho(p, no, tipo(p));
     if (aceita(p, "[") || aceita(p, "{") || aceita(p, "(")) {
+        if (constante) {
+            erro(p, "var ou final", "Padrao nao permite const");
+            no->recuperado = 1;
+        }
         filho(p, no, padrao(p));
         exigir(p, "=", no);
         filho(p, no, expressao(p, 1));

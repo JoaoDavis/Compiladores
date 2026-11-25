@@ -1,5 +1,5 @@
 set(entrada "${PASTA}/teste_cli.dart")
-foreach(expressao "a.[b]" "#=" "a++.x" "a++<T>" "() sync => 1" "() async* => 1" "(a) += b" "[a, b] += c")
+foreach(expressao "a.[b]" "a.this" "a?.new" "a().new" "#=" "a++.x" "a++<T>" "a..x++" "super" "!super" "super ?? a" "super?.a" "a is void" "a as void" "const [a] = b" "() sync => 1" "() async* => 1" "(a) += b" "[a, b] += c")
     file(WRITE "${entrada}" "void f() { var x = ${expressao}; print(1); }")
     execute_process(COMMAND "${PROGRAMA}" "${entrada}" RESULT_VARIABLE status OUTPUT_VARIABLE saida)
     if(NOT status EQUAL 0 OR NOT saida MATCHES "Resultado: sintaxe invalida")

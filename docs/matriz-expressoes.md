@@ -6,7 +6,7 @@ certifica conformidade integral da issue #5.
 
 | Produção ou alternativa | Cobertura automatizada | Pendente |
 |---|---|---|
-| Operadores binários e de atribuição | `verificar_operadores_binarios` verifica os 35 operadores, operandos, categoria e faixa na API; `verificar_matriz_precedencia` verifica pares de 11 níveis; `teste_cli.cmake` verifica cada operador e operando ausente | Combinações para os demais operadores de cada nível; alvos inválidos de atribuição e padrões |
+| Operadores binários e de atribuição | `verificar_operadores_binarios` verifica os 35 operadores, operandos, categoria e faixa na API; `verificar_matriz_precedencia` verifica pares dos 21 operadores binários, exceto repetições relacionais e de igualdade; `teste_cli.cmake` verifica cada operador e operando ausente | Alvos inválidos de atribuição e padrões; combinações não associativas |
 | Condicional | Associação à direita, atribuição no ramo falso e cascata no ramo verdadeiro | Outras combinações de ramos, erros e recuperação pela CLI |
 | `throw` | Operando composto, posição inválida em operando binário | Cascatas, condicionais e recuperação pela CLI |
 | Incremento | Nomes e acessos válidos; literal, coleção e agrupamentos inválidos | Demais seletores, posições, faixas e CLI |

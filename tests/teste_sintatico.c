@@ -134,6 +134,23 @@ static void verificar_condicional_associativo(void) {
     liberar_resultado_lexico(&lexico);
 }
 
+static void verificar_linha_interpolacao_multilinha(void) {
+    const char *fonte = "void f() { var s = '''texto\n$nome'''; }";
+    const char *trecho = strstr(fonte, "$nome");
+    ResultadoLexico lexico;
+    ResultadoSintatico sintatico;
+    const NoSintatico *no;
+    VERIFICAR(analisar_lexico((const unsigned char *)fonte, strlen(fonte), &lexico));
+    VERIFICAR(analisar_sintatico((const unsigned char *)fonte, strlen(fonte), &lexico, &sintatico));
+    VERIFICAR(sintatico.valido);
+    no = procurar_faixa(sintatico.raiz, NO_INTERPOLACAO, (size_t)(trecho - fonte),
+                        (size_t)(trecho - fonte) + strlen("$nome"));
+    VERIFICAR(no && no->linha == 2 && no->quantidade_filhos == 1);
+    VERIFICAR(no->filhos[0]->linha == 2);
+    liberar_resultado_sintatico(&sintatico);
+    liberar_resultado_lexico(&lexico);
+}
+
 static void verificar_condicional_com_atribuicao(void) {
     const char *fonte = "void f() { var x = a ? b : c = d; }";
     const char *trecho = strstr(fonte, "a ? b : c = d");
@@ -258,27 +275,82 @@ static void verificar_operadores_binarios(void) {
 }
 
 static void verificar_matriz_precedencia(void) {
-    static const char *const operadores[] = {
-        "??", "||", "&&", "==", "<", "|", "^", "&", "<<", "+", "*"
+    static const struct { const char *texto; int nivel; } operadores[] = {
+        {"??", 0}, {"||", 1}, {"&&", 2}, {"==", 3}, {"!=", 3},
+        {"<", 4}, {">", 4}, {"<=", 4}, {">=", 4}, {"|", 5},
+        {"^", 6}, {"&", 7}, {"<<", 8}, {">>", 8}, {">>>", 8},
+        {"+", 9}, {"-", 9}, {"*", 10}, {"/", 10}, {"~/", 10}, {"%", 10}
     };
     size_t i, j;
     for (i = 0; i < sizeof(operadores) / sizeof(operadores[0]); ++i) {
         for (j = 0; j < sizeof(operadores) / sizeof(operadores[0]); ++j) {
             char fonte[128], trecho[64];
-            if (i == j && (i == 3 || i == 4)) continue;
-            snprintf(trecho, sizeof(trecho), "a %s b %s c", operadores[i], operadores[j]);
+            if (operadores[i].nivel == operadores[j].nivel &&
+                (operadores[i].nivel == 3 || operadores[i].nivel == 4)) continue;
+            snprintf(trecho, sizeof(trecho), "a %s b %s c", operadores[i].texto, operadores[j].texto);
             snprintf(fonte, sizeof(fonte), "void f() { var x = %s; }", trecho);
-            if (i < j)
+            if (operadores[i].nivel < operadores[j].nivel)
                 verificar_expressao(fonte, trecho, NO_OPERACAO, NO_NOME,
-                                   NO_OPERACAO, operadores[i]);
+                                   NO_OPERACAO, operadores[i].texto);
             else
                 verificar_expressao(fonte, trecho, NO_OPERACAO, NO_OPERACAO,
-                                   NO_NOME, operadores[j]);
+                                   NO_NOME, operadores[j].texto);
         }
     }
 }
 
+static void verificar_operadores_nao_associativos(void) {
+    static const char *const grupos[][4] = {
+        {"==", "!=", NULL, NULL}, {"<", ">", "<=", ">="}
+    };
+    size_t g, i, j;
+    for (g = 0; g < 2; ++g)
+        for (i = 0; i < 4 && grupos[g][i]; ++i)
+            for (j = 0; j < 4 && grupos[g][j]; ++j) {
+                char fonte[128];
+                snprintf(fonte, sizeof(fonte), "void f() { var x = a %s b %s c; print(1); }",
+                         grupos[g][i], grupos[g][j]);
+                verificar_familia(fonte, 0, NO_CHAMADA);
+            }
+}
+
+static void verificar_associatividade_atribuicoes(void) {
+    static const char *const ops[] = {
+        "=", "*=", "/=", "~/=", "%=", "+=", "-=", "<<=", ">>=",
+        ">>>=", "&=", "^=", "|=", "?" "?="
+    };
+    size_t i, j;
+    for (i = 0; i < sizeof(ops) / sizeof(ops[0]); ++i)
+        for (j = 0; j < sizeof(ops) / sizeof(ops[0]); ++j) {
+            char fonte[128], trecho[64];
+            snprintf(trecho, sizeof(trecho), "a %s b %s c", ops[i], ops[j]);
+            snprintf(fonte, sizeof(fonte), "void f() { %s; }", trecho);
+            verificar_expressao(fonte, trecho, NO_ATRIBUICAO, NO_NOME,
+                                NO_ATRIBUICAO, ops[i]);
+        }
+}
+
 int main(void) {
+    verificar_familia("void f() { const [a] = b; print(1); }", 0, NO_CHAMADA);
+    verificar_familia("void f() { const (a,) = b; print(1); }", 0, NO_CHAMADA);
+    verificar_familia("void f() { var x = const [a] = b; print(1); }", 0, NO_CHAMADA);
+    verificar_linha_interpolacao_multilinha();
+    verificar_familia("void f() { a.this; print(1); }", 0, NO_CHAMADA);
+    verificar_familia("void f() { a?.new; print(1); }", 0, NO_CHAMADA);
+    verificar_familia("void f() { a().new; print(1); }", 0, NO_CHAMADA);
+    verificar_familia("void f() { var x = p.C<int>.new; }", 1, NO_ACESSO);
+    verificar_associatividade_atribuicoes();
+    verificar_operadores_nao_associativos();
+    verificar_familia("void f() { a..x++; print(1); }", 0, NO_CHAMADA);
+    verificar_familia("void f() { super; print(1); }", 0, NO_CHAMADA);
+    verificar_familia("void f() { var x = !super; print(1); }", 0, NO_CHAMADA);
+    verificar_familia("void f() { var x = super ?? a; print(1); }", 0, NO_CHAMADA);
+    verificar_familia("void f() { var x = super?.a; print(1); }", 0, NO_CHAMADA);
+    verificar_familia("void f() { var x = -super; var y = super + a; super.f(); }", 1, NO_OPERACAO);
+    verificar_familia("void f() { var x = a is void; print(1); }", 0, NO_CHAMADA);
+    verificar_familia("void f() { var x = a as void; print(1); }", 0, NO_CHAMADA);
+    verificar_expressao("void f() { var x = a is void Function(); }",
+                       "a is void Function()", NO_OPERACAO, NO_NOME, NO_TIPO, "is");
     verificar_familia("void f() { var s = 'x \\\\$nome'; }", 1, NO_INTERPOLACAO);
     verificar_expressao("void f() { var x = a++ + b; }", "a++ + b",
                        NO_OPERACAO, NO_OPERACAO, NO_NOME, "+");
