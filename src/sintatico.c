@@ -699,14 +699,20 @@ static NoSintatico *primaria(Parser *p) {
     } else if (aceita(p, "const") &&
                (proximo(p, "<") || proximo(p, "[") ||
                 proximo(p, "{") || proximo(p, "("))) {
+        int tem_tipos;
         no = novo(p, NO_COLECAO);
         consumir(p);
-        if (aceita(p, "<")) filho(p, no, lista_tipos_com_limites(p, "<", ">", 0));
+        tem_tipos = aceita(p, "<");
+        if (tem_tipos) filho(p, no, lista_tipos_com_limites(p, "<", ">", 0));
         if (aceita(p, "[") || aceita(p, "{"))
             filho(p, no, colecao(p, aceita(p, "[") ? "]" : "}"));
         else if (aceita(p, "(")) {
             NoSintatico *registro = primaria(p);
             no->tipo = NO_REGISTRO;
+            if (tem_tipos) {
+                erro(p, "registro sem argumentos de tipo", "Tipos nao permitidos em registro");
+                no->recuperado = 1;
+            }
             if (registro->tipo != NO_REGISTRO) {
                 erro(p, "registro", "Registro constante esperado");
                 no->recuperado = 1;
