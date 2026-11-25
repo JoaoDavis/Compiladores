@@ -426,6 +426,17 @@ static int literal(const Parser *p) {
            strncmp(s, "STRING_", 7) == 0;
 }
 
+static int operador_simbolo(const Parser *p) {
+    static const char *const operadores[] = {
+        "~", "*", "/", "%", "~/", "+", "-", "<<", ">>", ">>>",
+        ">", ">=", "<", "<=", "==", "&", "^", "|", NULL
+    };
+    size_t i;
+    for (i = 0; operadores[i]; ++i)
+        if (aceita(p, operadores[i])) return 1;
+    return 0;
+}
+
 static NoSintatico *argumentos(Parser *p) {
     NoSintatico *no = novo(p, NO_PARAMETRO);
     exigir(p, "(", no);
@@ -610,6 +621,24 @@ static NoSintatico *string_literal(Parser *p) {
 }
 
 static int atribuivel(const Parser *p, const NoSintatico *no);
+static void corpo_funcao_anonima(Parser *p, NoSintatico *no) {
+    int assincrona = tomar(p, "async");
+    int sincrona = !assincrona && tomar(p, "sync");
+    int geradora = (assincrona || sincrona) && tomar(p, "*");
+    if (sincrona && !geradora) {
+        erro(p, "*", "Gerador sincrono exige asterisco");
+        no->recuperado = 1;
+    }
+    if (tomar(p, "=>")) {
+        if (geradora || sincrona) {
+            erro(p, "bloco", "Gerador exige corpo em bloco");
+            no->recuperado = 1;
+        }
+        filho(p, no, expressao(p, 1));
+    } else if (aceita(p, "{")) filho(p, no, comando(p));
+    else exigir(p, "corpo de funcao", no);
+}
+
 static int atribuivel_incremento(const Parser *p, const NoSintatico *no) {
     if (!no) return 0;
     if (no->tipo == NO_ACESSO)
@@ -632,26 +661,25 @@ static NoSintatico *primaria(Parser *p) {
     } else if (aceita(p, "#")) {
         no = novo(p, NO_LITERAL);
         consumir(p);
-        if (nome(p)) {
+        if (aceita(p, "void")) {
+            filho(p, no, folha(p, NO_NOME));
+        } else if (nome(p)) {
             filho(p, no, folha(p, NO_NOME));
             while (tomar(p, ".")) {
                 if (nome(p)) filho(p, no, folha(p, NO_NOME));
                 else exigir(p, "nome", no);
             }
-        } else if (aceita(p, "[") || aceita(p, "]") ||
-                   strcmp(atual(p)->tipo, "OPERADOR") == 0) {
-            consumir(p);
-            if (aceita(p, "]")) consumir(p);
+        } else if (tomar(p, "[")) {
+            exigir(p, "]", no);
             tomar(p, "=");
+        } else if (operador_simbolo(p)) {
+            consumir(p);
         } else exigir(p, "nome de simbolo", no);
         encerrar(p, no);
     } else if (fecha_parenteses_seguido_de_corpo(p)) {
         no = novo(p, NO_FUNCAO);
         filho(p, no, parametros(p));
-        if (tomar(p, "async") || tomar(p, "sync")) tomar(p, "*");
-        if (tomar(p, "=>")) filho(p, no, expressao(p, 1));
-        else if (aceita(p, "{")) filho(p, no, comando(p));
-        else exigir(p, "corpo de funcao", no);
+        corpo_funcao_anonima(p, no);
         encerrar(p, no);
     } else if (aceita(p, "[") || aceita(p, "{")) {
         no = colecao(p, aceita(p, "[") ? "]" : "}");
@@ -659,10 +687,7 @@ static NoSintatico *primaria(Parser *p) {
         no = novo(p, NO_FUNCAO);
         filho(p, no, lista_tipos(p, "<", ">"));
         filho(p, no, parametros(p));
-        if (tomar(p, "async") || tomar(p, "sync")) tomar(p, "*");
-        if (tomar(p, "=>")) filho(p, no, expressao(p, 1));
-        else if (aceita(p, "{")) filho(p, no, comando(p));
-        else exigir(p, "corpo de funcao", no);
+        corpo_funcao_anonima(p, no);
         encerrar(p, no);
     } else if (aceita(p, "<")) {
         no = novo(p, NO_COLECAO);
@@ -964,6 +989,10 @@ static NoSintatico *continuar_expressao(Parser *p, NoSintatico *esq,
         NoSintatico *no;
         if (esq->tipo == NO_CASCATA && !aceita(p, "..") &&
             !aceita(p, "?..")) break;
+        if ((operador_no(p, esq, "++") || operador_no(p, esq, "--")) &&
+            (aceita(p, ".") || aceita(p, "?.") || aceita(p, "[") ||
+             (aceita(p, "?") && proximo(p, "[")) || aceita(p, "(") ||
+             aceita(p, "!") || aceita(p, "++") || aceita(p, "--"))) break;
         if (aceita(p, "<") && 16 >= min_prec &&
             argumentos_tipo_em_seletor(p, 0)) {
             no = novo(p, NO_ACESSO);
@@ -990,10 +1019,7 @@ static NoSintatico *continuar_expressao(Parser *p, NoSintatico *esq,
             consumir(p);
             if (nome(p) || aceita(p, "this") || aceita(p, "new"))
                 filho(p, no, folha(p, NO_NOME));
-            else if (tomar(p, "[")) {
-                filho(p, no, expressao_embutida(p));
-                exigir(p, "]", no);
-            } else exigir(p, "membro", no);
+            else exigir(p, "membro", no);
         } else if ((aceita(p, "[") ||
                     (aceita(p, "?") && proximo(p, "["))) && 16 >= min_prec) {
             no = novo(p, NO_ACESSO);
@@ -1050,7 +1076,8 @@ static NoSintatico *continuar_expressao(Parser *p, NoSintatico *esq,
                      "Operador nao associativo repetido");
                 no->recuperado = 1;
             }
-            if (prec == 1 && !atribuivel(p, esq)) {
+            if (prec == 1 && !(aceita(p, "=") ? atribuivel(p, esq) :
+                               atribuivel_incremento(p, esq))) {
                 erro(p, "expressao atribuivel", "Lado esquerdo invalido");
                 no->recuperado = 1;
             }

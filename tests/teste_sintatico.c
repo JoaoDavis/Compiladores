@@ -279,6 +279,17 @@ static void verificar_matriz_precedencia(void) {
 }
 
 int main(void) {
+    verificar_familia("void f() { (a) += b; print(1); }", 0, NO_CHAMADA);
+    verificar_familia("void f() { [a, b] += c; print(1); }", 0, NO_CHAMADA);
+    verificar_familia("void f() { var x = () sync => 1; print(1); }", 0, NO_CHAMADA);
+    verificar_familia("void f() { var x = () async* => 1; print(1); }", 0, NO_CHAMADA);
+    verificar_familia("void f() { var x = () sync* { yield 1; }; }", 1, NO_FUNCAO);
+    verificar_familia("void f() { var x = new prefix.C<int>.named(a, b: c); }", 1, NO_CHAMADA);
+    verificar_familia("void f() { a++.x; print(1); }", 0, NO_CHAMADA);
+    verificar_familia("void f() { var x = #=; print(1); }", 0, NO_CHAMADA);
+    verificar_familia("void f() { var x = #[]; var y = #[]=; var z = #>>>; }", 1, NO_LITERAL);
+    verificar_familia("void f() { var x = #void; }", 1, NO_LITERAL);
+    verificar_familia("void f() { a.[b]; print(1); }", 0, NO_CHAMADA);
     verificar_familia("void f() { var s = 'primeira' 'ola $nome'; }", 1, NO_INTERPOLACAO);
     verificar_familia("void f() { var x = const (a); print(1); }", 0, NO_CHAMADA);
     verificar_familia("void f() { var x = const <int>(1,); print(1); }", 0, NO_CHAMADA);
