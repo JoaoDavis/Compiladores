@@ -261,6 +261,13 @@ int main(void) {
     verificar_expressao("void f() { var x = a < b || c > -d; }",
                        "a < b || c > -d", NO_OPERACAO,
                        NO_OPERACAO, NO_OPERACAO, "||");
+    verificar_expressao("void f() { var x = a < b && c > (d); }",
+                       "a < b && c > (d)", NO_OPERACAO,
+                       NO_OPERACAO, NO_OPERACAO, "&&");
+    verificar_familia("void f() { var x = f<T extends U> + 1; print(1); }", 0, NO_CHAMADA);
+    verificar_familia("void f() { var x = f<List<T extends U>> + 1; print(1); }", 0, NO_CHAMADA);
+    verificar_familia("void f() { var x = <T extends U>[]; print(1); }", 0, NO_CHAMADA);
+    verificar_familia("void f() { var x = f<void Function<T extends num>(T)>(); }", 1, NO_CHAMADA);
     verificar_instanciacao();
     verificar_familia("void f() { new C; print(1); }", 0, NO_CHAMADA);
     verificar_familia("void f() { var x = const C; print(1); }", 0, NO_CHAMADA);

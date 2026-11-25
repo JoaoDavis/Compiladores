@@ -217,7 +217,7 @@ static NoSintatico *tipo(Parser *p);
 static NoSintatico *padrao(Parser *p);
 static NoSintatico *parametros(Parser *p);
 static int possivel_tipo(Parser *p);
-static int argumentos_tipo_em_seletor(Parser *p);
+static int argumentos_tipo_em_seletor(Parser *p, int parametros);
 static NoSintatico *comando(Parser *p);
 static NoSintatico *declaracao(Parser *p, int membro);
 static NoSintatico *cabecalho_for(Parser *p, NoSintatico *no);
@@ -319,13 +319,20 @@ static int inicia_nome_tipo(Parser *p) {
            aceita(p, "of");
 }
 
-static NoSintatico *lista_tipos(Parser *p, const char *abertura, const char *fechamento) {
+static NoSintatico *lista_tipos_com_limites(Parser *p, const char *abertura,
+                                          const char *fechamento, int parametros) {
     NoSintatico *no = novo(p, NO_TIPO);
     exigir(p, abertura, no);
     while (!fim(p) && !aceita(p, fechamento) && !p->gt_pendente) {
         size_t antes = p->posicao;
         filho(p, no, tipo(p));
-        if (tomar(p, "extends")) filho(p, no, tipo(p));
+        if (tomar(p, "extends")) {
+            if (!parametros) {
+                erro(p, "argumento de tipo", "Limite nao permitido em argumento de tipo");
+                no->recuperado = 1;
+            }
+            filho(p, no, tipo(p));
+        }
         if (!tomar(p, ",")) break;
         if (p->posicao == antes) break;
     }
@@ -333,6 +340,10 @@ static NoSintatico *lista_tipos(Parser *p, const char *abertura, const char *fec
     else exigir(p, fechamento, no);
     encerrar(p, no);
     return no;
+}
+
+static NoSintatico *lista_tipos(Parser *p, const char *abertura, const char *fechamento) {
+    return lista_tipos_com_limites(p, abertura, fechamento, 1);
 }
 
 static NoSintatico *tipo(Parser *p) {
@@ -358,7 +369,7 @@ static NoSintatico *tipo(Parser *p) {
             if (nome(p)) filho(p, no, folha(p, NO_NOME));
             else exigir(p, "nome", no);
         }
-        if (aceita(p, "<")) filho(p, no, lista_tipos(p, "<", ">"));
+        if (aceita(p, "<")) filho(p, no, lista_tipos_com_limites(p, "<", ">", 0));
     } else {
         erro(p, "tipo", "Tipo esperado");
         no->recuperado = 1;
@@ -616,7 +627,7 @@ static NoSintatico *primaria(Parser *p) {
         encerrar(p, no);
     } else if (aceita(p, "[") || aceita(p, "{")) {
         no = colecao(p, aceita(p, "[") ? "]" : "}");
-    } else if (aceita(p, "<") && argumentos_tipo_em_seletor(p)) {
+    } else if (aceita(p, "<") && argumentos_tipo_em_seletor(p, 1)) {
         no = novo(p, NO_FUNCAO);
         filho(p, no, lista_tipos(p, "<", ">"));
         filho(p, no, parametros(p));
@@ -627,7 +638,7 @@ static NoSintatico *primaria(Parser *p) {
         encerrar(p, no);
     } else if (aceita(p, "<")) {
         no = novo(p, NO_COLECAO);
-        filho(p, no, lista_tipos(p, "<", ">"));
+        filho(p, no, lista_tipos_com_limites(p, "<", ">", 0));
         if (aceita(p, "[") || aceita(p, "{"))
             filho(p, no, colecao(p, aceita(p, "[") ? "]" : "}"));
         else exigir(p, "[ ou {", no);
@@ -662,7 +673,7 @@ static NoSintatico *primaria(Parser *p) {
                 proximo(p, "{") || proximo(p, "("))) {
         no = novo(p, NO_COLECAO);
         consumir(p);
-        if (aceita(p, "<")) filho(p, no, lista_tipos(p, "<", ">"));
+        if (aceita(p, "<")) filho(p, no, lista_tipos_com_limites(p, "<", ">", 0));
         if (aceita(p, "[") || aceita(p, "{"))
             filho(p, no, colecao(p, aceita(p, "[") ? "]" : "}"));
         else if (aceita(p, "(")) {
@@ -739,7 +750,7 @@ static NoSintatico *primaria(Parser *p) {
 }
 
 /* Verifica a producao sem alterar a posicao, os diagnosticos ou a AST reais. */
-static int lista_tipos_termina_em(Parser *p, size_t fim_posicao) {
+static int lista_tipos_termina_em(Parser *p, size_t fim_posicao, int parametros) {
     Parser *sonda = malloc(sizeof(*sonda));
     ResultadoSintatico *resultado = calloc(1, sizeof(*resultado));
     size_t i;
@@ -760,7 +771,7 @@ static int lista_tipos_termina_em(Parser *p, size_t fim_posicao) {
     sonda->quantidade_alocados = sonda->capacidade_alocados = 0;
     sonda->tipo_em_expressao = 0;
     falhou = setjmp(sonda->falha_alocacao);
-    if (!falhou) lista_tipos(sonda, "<", ">");
+    if (!falhou) lista_tipos_com_limites(sonda, "<", ">", parametros);
     valido = !falhou && !resultado->quantidade_erros &&
              sonda->posicao == fim_posicao && !sonda->gt_pendente &&
              !sonda->igual_pendente;
@@ -778,13 +789,14 @@ static int lista_tipos_termina_em(Parser *p, size_t fim_posicao) {
     return valido;
 }
 
-static int argumentos_tipo_em_seletor(Parser *p) {
+static int argumentos_tipo_em_seletor(Parser *p, int parametros) {
     size_t i;
     int nivel = 0;
     if (!aceita(p, "<")) return 0;
     for (i = p->posicao; i < p->lexico->quantidade_tokens; ++i) {
         const Token *t = &p->lexico->tokens[i];
         size_t j;
+        if (!parametros && nivel == 1 && igual_token(p, t, "extends")) return 0;
         if (igual_token(p, t, "<")) ++nivel;
         else if (t->tamanho && t->inicio + t->tamanho <= p->tamanho &&
                  p->entrada[t->inicio] == '>') {
@@ -796,12 +808,12 @@ static int argumentos_tipo_em_seletor(Parser *p) {
                     i + 1 >= p->lexico->quantidade_tokens) return 0;
                 t = &p->lexico->tokens[i + 1];
                 seguinte.posicao = i + 1;
-                if (precedencia(&seguinte) > 1)
-                    return lista_tipos_termina_em(p, i + 1);
-                return igual_token(p, t, "(") || igual_token(p, t, ".") ||
+                return (igual_token(p, t, "(") || igual_token(p, t, ".") ||
                        igual_token(p, t, ";") || igual_token(p, t, ",") ||
                        igual_token(p, t, ")") || igual_token(p, t, "]") ||
-                       igual_token(p, t, "}") || igual_token(p, t, "?");
+                       igual_token(p, t, "}") || igual_token(p, t, "?") ||
+                       precedencia(&seguinte) > 1) &&
+                       lista_tipos_termina_em(p, i + 1, parametros);
             }
         } else if (igual_token(p, t, ";") || igual_token(p, t, "{") ||
                    igual_token(p, t, "}")) return 0;
@@ -910,12 +922,12 @@ static NoSintatico *continuar_expressao(Parser *p, NoSintatico *esq,
         if (esq->tipo == NO_CASCATA && !aceita(p, "..") &&
             !aceita(p, "?..")) break;
         if (aceita(p, "<") && 16 >= min_prec &&
-            argumentos_tipo_em_seletor(p)) {
+            argumentos_tipo_em_seletor(p, 0)) {
             no = novo(p, NO_ACESSO);
             no->inicio = esq->inicio; no->linha = esq->linha;
             filho(p, no, esq);
             marcar_operador(p, no);
-            filho(p, no, lista_tipos(p, "<", ">"));
+            filho(p, no, lista_tipos_com_limites(p, "<", ">", 0));
             if (aceita(p, "(")) {
                 no->tipo = NO_CHAMADA;
                 marcar_operador(p, no);
