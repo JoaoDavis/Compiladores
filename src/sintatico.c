@@ -642,7 +642,6 @@ static NoSintatico *string_literal(Parser *p) {
     return no;
 }
 
-static int atribuivel(const Parser *p, const NoSintatico *no);
 static void corpo_funcao_anonima(Parser *p, NoSintatico *no) {
     int assincrona = tomar(p, "async");
     int sincrona = !assincrona && tomar(p, "sync");
@@ -837,11 +836,24 @@ static NoSintatico *primaria(Parser *p) {
     return no;
 }
 
+static void liberar_sonda(Parser *sonda, ResultadoSintatico *resultado) {
+    size_t i;
+    for (i = 0; i < sonda->quantidade_alocados; ++i) {
+        if (sonda->alocados[i]) {
+            free(sonda->alocados[i]->filhos);
+            free(sonda->alocados[i]);
+        }
+    }
+    free(sonda->alocados);
+    free(resultado->erros);
+    free(resultado);
+    free(sonda);
+}
+
 /* Verifica a producao sem alterar a posicao, os diagnosticos ou a AST reais. */
 static int lista_tipos_termina_em(Parser *p, size_t fim_posicao, int parametros) {
     Parser *sonda = malloc(sizeof(*sonda));
     ResultadoSintatico *resultado = calloc(1, sizeof(*resultado));
-    size_t i;
     int valido, falhou;
     if (proximo(p, ">")) {
         free(sonda);
@@ -863,16 +875,7 @@ static int lista_tipos_termina_em(Parser *p, size_t fim_posicao, int parametros)
     valido = !falhou && !resultado->quantidade_erros &&
              sonda->posicao == fim_posicao && !sonda->gt_pendente &&
              !sonda->igual_pendente;
-    for (i = 0; i < sonda->quantidade_alocados; ++i) {
-        if (sonda->alocados[i]) {
-            free(sonda->alocados[i]->filhos);
-            free(sonda->alocados[i]);
-        }
-    }
-    free(sonda->alocados);
-    free(resultado->erros);
-    free(resultado);
-    free(sonda);
+    liberar_sonda(sonda, resultado);
     if (falhou) longjmp(p->falha_alocacao, 1);
     return valido;
 }
@@ -932,18 +935,6 @@ static int argumentos_tipo_em_padrao(Parser *p) {
             }
         }
     }
-    return 0;
-}
-
-static int atribuivel(const Parser *p, const NoSintatico *no) {
-    if (!no) return 0;
-    if ((no->tipo == NO_REGISTRO || no->tipo == NO_COLECAO) &&
-        no->fim - no->inicio >= 5 &&
-        memcmp(p->entrada + no->inicio, "const", 5) == 0) return 0;
-    if (atribuivel_incremento(p, no) || no->tipo == NO_REGISTRO ||
-        no->tipo == NO_COLECAO) return 1;
-    if (no->tipo == NO_EXPRESSAO && no->quantidade_filhos == 1)
-        return atribuivel(p, no->filhos[0]);
     return 0;
 }
 
@@ -1143,14 +1134,10 @@ static NoSintatico *continuar_expressao(Parser *p, NoSintatico *esq,
                      "Operador nao associativo repetido");
                 no->recuperado = 1;
             }
-            if (prec == 1 && !(aceita(p, "=") ? atribuivel(p, esq) :
-                               atribuivel_incremento(p, esq))) {
+            if (prec == 1 && !atribuivel_incremento(p, esq)) {
                 erro(p, "expressao atribuivel", "Lado esquerdo invalido");
                 no->recuperado = 1;
             }
-            if (prec == 1 && (esq->tipo == NO_REGISTRO ||
-                              esq->tipo == NO_COLECAO))
-                esq->tipo = NO_PADRAO;
             filho(p, no, esq);
             marcar_operador(p, no);
             if (aceita(p, "is") && proximo(p, "!")) {
@@ -1177,7 +1164,7 @@ static NoSintatico *continuar_expressao(Parser *p, NoSintatico *esq,
 }
 
 static int padrao_seguido_atribuicao(Parser *p) {
-    size_t i, j;
+    size_t i;
     unsigned nivel = 0;
     int objeto;
     Parser *sonda;
@@ -1210,13 +1197,7 @@ static int padrao_seguido_atribuicao(Parser *p) {
     if (!falhou) padrao(sonda);
     valido = !falhou && !resultado->quantidade_erros &&
              (!objeto || sonda->posicao == i + 1) && aceita(sonda, "=");
-    for (j = 0; j < sonda->quantidade_alocados; ++j) {
-        if (sonda->alocados[j]) {
-            free(sonda->alocados[j]->filhos);
-            free(sonda->alocados[j]);
-        }
-    }
-    free(sonda->alocados); free(resultado->erros); free(resultado); free(sonda);
+    liberar_sonda(sonda, resultado);
     if (falhou) longjmp(p->falha_alocacao, 1);
     return valido;
 }
@@ -1311,13 +1292,22 @@ static NoSintatico *padrao(Parser *p) {
     } else if (aceita(p, "<") && argumentos_tipo_em_padrao(p)) {
         filho(p, no, lista_tipos(p, "<", ">"));
         filho(p, no, padrao(p));
+    } else if (aceita(p, "const") && proximo(p, "(")) {
+        consumir(p);
+        exigir(p, "(", no);
+        filho(p, no, expressao_embutida(p));
+        exigir(p, ")", no);
     } else if (aceita(p, "const")) {
+        filho(p, no, primaria(p));
+    } else if (aceita(p, "-") && p->posicao + 1 < p->lexico->quantidade_tokens &&
+               (strncmp(p->lexico->tokens[p->posicao + 1].tipo, "INTEIRO_", 8) == 0 ||
+                strcmp(p->lexico->tokens[p->posicao + 1].tipo, "REAL") == 0)) {
         filho(p, no, primaria(p));
     } else if (aceita(p, "==") || aceita(p, "!=") ||
                aceita(p, "<") || aceita(p, "<=") ||
                aceita(p, ">") || aceita(p, ">=")) {
         consumir(p);
-        filho(p, no, expressao(p, 11));
+        filho(p, no, expressao(p, 9));
     } else if (possivel_tipo(p) || inicia_padrao_objeto(p, NULL)) {
         filho(p, no, tipo(p));
         if (tomar(p, "(")) {
@@ -1334,6 +1324,25 @@ static NoSintatico *padrao(Parser *p) {
             exigir(p, ")", no);
         } else if (nome(p)) filho(p, no, folha(p, NO_NOME));
         else exigir(p, "nome", no);
+    } else if (strncmp(atual(p)->tipo, "STRING_", 7) == 0 || aceita(p, "#")) {
+        filho(p, no, primaria(p));
+    } else if (nome(p) && proximo(p, ".")) {
+        unsigned partes = 0;
+        filho(p, no, folha(p, NO_NOME));
+        while (tomar(p, ".")) {
+            if (++partes > 2) {
+                erro(p, "nome qualificado", "Nome de padrao muito longo");
+                no->recuperado = 1;
+            }
+            if (aceita(p, "new")) {
+                filho(p, no, folha(p, NO_NOME));
+                if (aceita(p, ".")) {
+                    erro(p, "fim do nome qualificado", "New deve ser a ultima parte");
+                    no->recuperado = 1;
+                }
+            } else if (nome(p)) filho(p, no, folha(p, NO_NOME));
+            else { exigir(p, "nome", no); break; }
+        }
     } else if (literal(p) || nome(p) || aceita(p, "_") ||
                aceita(p, "null") || aceita(p, "true") || aceita(p, "false")) {
         filho(p, no, folha(p, literal(p) ? NO_LITERAL : NO_NOME));

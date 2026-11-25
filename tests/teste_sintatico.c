@@ -172,6 +172,22 @@ static void verificar_genericos_e_deslocamento(void) {
     liberar_resultado_lexico(&lexico);
 }
 
+static void verificar_padrao_constante_negativo(void) {
+    const char *fonte = "void f() { [-1] = value; }";
+    const char *trecho = strstr(fonte, "-1");
+    const NoSintatico *no;
+    ResultadoLexico lexico;
+    ResultadoSintatico sintatico;
+    VERIFICAR(analisar_lexico((const unsigned char *)fonte, strlen(fonte), &lexico));
+    VERIFICAR(analisar_sintatico((const unsigned char *)fonte, strlen(fonte), &lexico, &sintatico));
+    VERIFICAR(sintatico.valido);
+    no = procurar_faixa(sintatico.raiz, NO_PADRAO, (size_t)(trecho - fonte),
+                        (size_t)(trecho - fonte) + 2);
+    VERIFICAR(no && no->quantidade_filhos == 1 && no->filhos[0]->tipo == NO_OPERACAO);
+    liberar_resultado_sintatico(&sintatico);
+    liberar_resultado_lexico(&lexico);
+}
+
 static void verificar_condicional_com_atribuicao(void) {
     const char *fonte = "void f() { var x = a ? b : c = d; }";
     const char *trecho = strstr(fonte, "a ? b : c = d");
@@ -362,6 +378,17 @@ static void verificar_unarios_incompletos(void) {
 }
 
 int main(void) {
+    verificar_familia("void f() { [>= a | b] = value; }", 1, NO_PADRAO);
+    verificar_familia("void f() { [a.new.b] = value; print(1); }", 0, NO_CHAMADA);
+    verificar_familia("void f() { var x = throw obj..call(); }", 1, NO_CASCATA);
+    verificar_familia("void f() { var x = throw a ? b : c; }", 1, NO_CONDICIONAL);
+    verificar_familia("void f() { var x = a ? throw : c; print(1); }", 0, NO_CHAMADA);
+    verificar_familia("void f() { [Constants.value] = input; }", 1, NO_PADRAO);
+    verificar_familia("void f() { [const (1 + 2)] = input; }", 1, NO_PADRAO);
+    verificar_familia("void f() { ['x $name'] = value; }", 1, NO_INTERPOLACAO);
+    verificar_familia("void f() { [a + b] = value; print(1); }", 0, NO_CHAMADA);
+    verificar_padrao_constante_negativo();
+    verificar_familia("void f() { [-1] = value; }", 1, NO_PADRAO);
     verificar_familia("void f() { Point(x: a) = value; }", 1, NO_PADRAO);
     verificar_familia("void f() { p.Point<int>(x: a) = value; }", 1, NO_PADRAO);
     verificar_familia("void f() { Point<void Function(int)>(x: a) = value; }", 1, NO_PADRAO);
