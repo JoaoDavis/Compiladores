@@ -54,6 +54,64 @@ static int contem_tipo(const NoSintatico *no, TipoNoSintatico tipo) {
     return 0;
 }
 
+static const NoSintatico *procurar_faixa(const NoSintatico *no,
+                                         TipoNoSintatico tipo,
+                                         size_t inicio, size_t fim) {
+    size_t i;
+    if (!no) return NULL;
+    if (no->tipo == tipo && no->inicio == inicio && no->fim == fim) return no;
+    for (i = 0; i < no->quantidade_filhos; ++i) {
+        const NoSintatico *achado = procurar_faixa(no->filhos[i], tipo, inicio, fim);
+        if (achado) return achado;
+    }
+    return NULL;
+}
+
+static void verificar_expressao(const char *fonte, const char *trecho,
+                               TipoNoSintatico raiz, TipoNoSintatico esquerda,
+                               TipoNoSintatico direita, const char *operador) {
+    ResultadoLexico lexico;
+    ResultadoSintatico sintatico;
+    const char *inicio = strstr(fonte, trecho);
+    const NoSintatico *no;
+    VERIFICAR(inicio);
+    VERIFICAR(analisar_lexico((const unsigned char *)fonte, strlen(fonte), &lexico));
+    VERIFICAR(analisar_sintatico((const unsigned char *)fonte, strlen(fonte),
+                                &lexico, &sintatico));
+    VERIFICAR(sintatico.valido);
+    no = procurar_faixa(sintatico.raiz, raiz, (size_t)(inicio - fonte),
+                       (size_t)(inicio - fonte) + strlen(trecho));
+    VERIFICAR(no && no->quantidade_filhos == 2);
+    VERIFICAR(no->filhos[0]->tipo == esquerda);
+    VERIFICAR(no->filhos[1]->tipo == direita);
+    VERIFICAR(no->operador_fim - no->operador_inicio == strlen(operador));
+    VERIFICAR(memcmp(fonte + no->operador_inicio, operador,
+                    strlen(operador)) == 0);
+    liberar_resultado_sintatico(&sintatico);
+    liberar_resultado_lexico(&lexico);
+}
+
+static void verificar_condicional_associativo(void) {
+    const char *fonte = "void f() { a ? b : c ? d : e; }";
+    const char *trecho = "a ? b : c ? d : e";
+    ResultadoLexico lexico;
+    ResultadoSintatico sintatico;
+    const NoSintatico *no;
+    size_t inicio = (size_t)(strstr(fonte, trecho) - fonte);
+    VERIFICAR(analisar_lexico((const unsigned char *)fonte, strlen(fonte), &lexico));
+    VERIFICAR(analisar_sintatico((const unsigned char *)fonte, strlen(fonte),
+                                &lexico, &sintatico));
+    VERIFICAR(sintatico.valido);
+    no = procurar_faixa(sintatico.raiz, NO_CONDICIONAL,
+                       inicio, inicio + strlen(trecho));
+    VERIFICAR(no && no->quantidade_filhos == 3);
+    VERIFICAR(no->filhos[0]->tipo == NO_NOME);
+    VERIFICAR(no->filhos[1]->tipo == NO_NOME);
+    VERIFICAR(no->filhos[2]->tipo == NO_CONDICIONAL);
+    liberar_resultado_sintatico(&sintatico);
+    liberar_resultado_lexico(&lexico);
+}
+
 static void verificar_familia(const char *fonte, int valido,
                              TipoNoSintatico categoria) {
     ResultadoLexico lexico;
@@ -99,6 +157,45 @@ static void verificar_diretiva_estruturada(void) {
 }
 
 int main(void) {
+    verificar_condicional_associativo();
+    verificar_expressao("void f() { a | b == c; }", "a | b == c",
+                       NO_OPERACAO, NO_OPERACAO, NO_NOME, "==");
+    verificar_expressao("void f() { a = b = c; }", "a = b = c",
+                       NO_ATRIBUICAO, NO_NOME, NO_ATRIBUICAO, "=");
+    verificar_expressao("void f() { obj..x = 1..save(); }",
+                       "obj..x = 1..save()", NO_CASCATA,
+                       NO_CASCATA, NO_CHAMADA, "..");
+    verificar_expressao("void f() { obj..x = 1; }", "obj..x = 1",
+                       NO_CASCATA, NO_NOME, NO_ATRIBUICAO, "..");
+    verificar_expressao("void f() { obj..x = b = c; }",
+                       "obj..x = b = c", NO_CASCATA,
+                       NO_NOME, NO_ATRIBUICAO, "..");
+    verificar_expressao("void f() { a >> b; }", "a >> b",
+                       NO_OPERACAO, NO_NOME, NO_NOME, ">>");
+    verificar_expressao("void f() { a is! T; }", "a is! T",
+                       NO_OPERACAO, NO_NOME, NO_TIPO, "is!");
+    verificar_expressao("void f() { a %= b; }", "a %= b",
+                       NO_ATRIBUICAO, NO_NOME, NO_NOME, "%=");
+    verificar_expressao("void f() { a ~/= b; }", "a ~/= b",
+                       NO_ATRIBUICAO, NO_NOME, NO_NOME, "~/=");
+    verificar_expressao("void f() { a?.b; }", "a?.b",
+                       NO_ACESSO, NO_NOME, NO_NOME, "?.");
+    verificar_expressao("void f() { a?..b; }", "a?..b",
+                       NO_CASCATA, NO_NOME, NO_NOME, "?..");
+    verificar_expressao("void f() { a?[i]; }", "a?[i]",
+                       NO_ACESSO, NO_NOME, NO_NOME, "?[");
+    verificar_familia("void f() { obj..f(other..x); }", 1, NO_CASCATA);
+    verificar_familia("void f() { obj..x = (other..y); }", 1, NO_CASCATA);
+    verificar_familia("void f() { obj..x = f(other..y); }", 1, NO_CASCATA);
+    verificar_familia("void f() { obj..x = [other..y]; }", 1, NO_CASCATA);
+    verificar_familia("void f() { T? get; a ? get : c; }", 1, NO_CONDICIONAL);
+    verificar_familia("void f() { a == b == c; print(1); }", 0, NO_CHAMADA);
+    verificar_familia("void f() { a < b < c; print(1); }", 0, NO_CHAMADA);
+    verificar_familia("void f() { obj..; print(1); }", 0, NO_CHAMADA);
+    verificar_familia("void f() { obj..x + y; print(1); }", 0, NO_CHAMADA);
+    verificar_familia("void f() { obj..x?..y; print(1); }", 0, NO_CHAMADA);
+    verificar_familia("void f() { obj?..x?..y; print(1); }", 0, NO_CHAMADA);
+    verificar_familia("void f() { a += ; print(1); }", 0, NO_CHAMADA);
     verificar_diretiva_estruturada();
     verificar("", 1, 0, 0, 0);
     verificar("void main() {}", 1, 0, 1, 0);

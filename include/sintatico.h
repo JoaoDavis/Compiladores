@@ -36,6 +36,7 @@ typedef enum {
     NO_OPERACAO,
     NO_ATRIBUICAO,
     NO_CONDICIONAL,
+    NO_CASCATA,
     NO_COLECAO,
     NO_REGISTRO,
     NO_STRING,
@@ -46,6 +47,8 @@ typedef enum {
 typedef struct NoSintatico {
     TipoNoSintatico tipo;
     size_t inicio, fim, linha;
+    /* Faixa [inicio, fim) do operador; zero quando o no nao tem operador. */
+    size_t operador_inicio, operador_fim;
     int recuperado;
     struct NoSintatico **filhos;
     size_t quantidade_filhos;
