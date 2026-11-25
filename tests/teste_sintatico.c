@@ -252,6 +252,9 @@ int main(void) {
     verificar_familia("void f() { var x = a as !T; print(1); }", 0, NO_CHAMADA);
     verificar_expressao("void f() { a as T; }", "a as T",
                        NO_OPERACAO, NO_NOME, NO_TIPO, "as");
+    verificar_expressao("void f() { var x = a < b && c > -d; }",
+                       "a < b && c > -d", NO_OPERACAO,
+                       NO_OPERACAO, NO_OPERACAO, "&&");
     verificar_instanciacao();
     verificar_familia("void f() { new C; print(1); }", 0, NO_CHAMADA);
     verificar_familia("void f() { var x = const C; print(1); }", 0, NO_CHAMADA);
