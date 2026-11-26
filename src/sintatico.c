@@ -459,10 +459,13 @@ static NoSintatico *argumentos(Parser *p) {
     while (!fim(p) && !aceita(p, ")")) {
         size_t antes = p->posicao;
         if (nome(p) && proximo(p, ":")) {
-            filho(p, no, folha(p, NO_NOME));
+            NoSintatico *nomeado = novo(p, NO_PARAMETRO);
+            filho(p, nomeado, folha(p, NO_NOME));
             consumir(p);
-        }
-        filho(p, no, expressao_embutida(p));
+            filho(p, nomeado, expressao_embutida(p));
+            encerrar(p, nomeado);
+            filho(p, no, nomeado);
+        } else filho(p, no, expressao_embutida(p));
         if (!tomar(p, ",")) break;
         if (p->posicao == antes) break;
     }
@@ -753,6 +756,17 @@ static int palavra_async_como_nome(Parser *p) {
            aceita(&q, "?") || aceita(&q, "!") || precedencia(&q) > 0;
 }
 
+static void campo_registro(Parser *p, NoSintatico *registro) {
+    if (nome(p) && proximo(p, ":")) {
+        NoSintatico *campo = novo(p, NO_EXPRESSAO);
+        filho(p, campo, folha(p, NO_NOME));
+        consumir(p);
+        filho(p, campo, expressao_embutida(p));
+        encerrar(p, campo);
+        filho(p, registro, campo);
+    } else filho(p, registro, expressao_embutida(p));
+}
+
 static NoSintatico *primaria(Parser *p) {
     NoSintatico *no;
     if (!entrar(p)) return folha(p, NO_RECUPERADO);
@@ -803,20 +817,12 @@ static NoSintatico *primaria(Parser *p) {
         consumir(p);
         if (aceita(p, ")")) no->tipo = NO_REGISTRO;
         if (!aceita(p, ")")) {
-            if (nome(p) && proximo(p, ":")) {
-                no->tipo = NO_REGISTRO;
-                filho(p, no, folha(p, NO_NOME));
-                consumir(p);
-            }
-            filho(p, no, expressao_embutida(p));
+            if (nome(p) && proximo(p, ":")) no->tipo = NO_REGISTRO;
+            campo_registro(p, no);
             if (tomar(p, ",")) {
                 no->tipo = NO_REGISTRO;
                 while (!fim(p) && !aceita(p, ")")) {
-                    if (nome(p) && proximo(p, ":")) {
-                        filho(p, no, folha(p, NO_NOME));
-                        consumir(p);
-                    }
-                    filho(p, no, expressao_embutida(p));
+                    campo_registro(p, no);
                     if (!tomar(p, ",")) break;
                 }
             }
@@ -844,7 +850,12 @@ static NoSintatico *primaria(Parser *p) {
                 erro(p, "registro", "Registro constante esperado");
                 no->recuperado = 1;
             }
-            filho(p, no, registro);
+            if (!tem_tipos && registro->tipo == NO_REGISTRO) {
+                registro->inicio = no->inicio;
+                registro->linha = no->linha;
+                liberar_rastreado(p, no);
+                no = registro;
+            } else filho(p, no, registro);
         } else exigir(p, "colecao", no);
         encerrar(p, no);
     } else if (aceita(p, "new") || aceita(p, "const")) {

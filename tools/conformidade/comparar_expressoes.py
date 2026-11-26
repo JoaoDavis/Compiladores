@@ -88,6 +88,18 @@ arguments = ['', 'a', 'a,b', 'a,', 'name:a', 'a,name:b', 'a,,b', ',a', 'name:',
              'name:a,', 'a:b,c:d', '...a', 'if (x) y']
 expressions += [callee + '(' + args + ')' for callee in ['f', 'obj.f', 'f<T>', 'super']
                 for args in arguments]
+branches = ['a', 'b = c', 'throw e', 'obj..x', '(obj..x)', '(x) => x',
+            '() { return a; }', '[a] = b', '([a] = b)', 'switch (v) { _ => x }', '']
+expressions += ['flag ? ' + yes + ' : ' + no for yes in branches for no in branches]
+expressions += ['obj' + selector + op + right for selector in ['..x', '?..x', '..[i]', '..f().x']
+                for op in [' = ', ' += ', ' ??= ']
+                for right in ['a', 'a = b', 'throw e', 'obj..y', '(obj..y)', 'f(obj..y)', '']]
+outer_patterns = ['(a)', '(a,b)', '(:a)', '[a,...b]', '<int>[a,b]', "{'a':a}",
+                  "{'a':a,...}", 'P(a)', 'P<int>(x:a)', 'P(:a)', '[a || b]',
+                  '[a && b || c]', '[const (1 + 2)]', '[-1]', '[A.b]', '[a + b]']
+expressions += [pattern + op + right for pattern in outer_patterns
+                for op in [' = ', ' += ', ' ??= ']
+                for right in ['value', 'a = b', 'throw e', 'obj..x', '']]
 data = '\n'.join(expressions) + '\n'
 reference = subprocess.run(['java', '-cp', 'build/antlr-dart;build/antlr-4.9.3-complete.jar', 'ProbeLote'],
                            input=data, capture_output=True, text=True, encoding='utf-8', errors='replace', check=True)

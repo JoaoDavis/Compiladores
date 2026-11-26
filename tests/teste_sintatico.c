@@ -445,6 +445,132 @@ static void verificar_construtor_new_generico(void) {
     liberar_resultado_lexico(&lexico);
 }
 
+static void verificar_cadeia_de_cascatas(void) {
+    const char *fonte = "void f() { var x = obj?..items[0]..save(); }";
+    const char *trecho = "obj?..items[0]..save()";
+    const char *inicio = strstr(fonte, trecho);
+    const NoSintatico *raiz, *primeira, *acesso, *chamada;
+    ResultadoLexico lexico;
+    ResultadoSintatico sintatico;
+    VERIFICAR(analisar_lexico((const unsigned char *)fonte, strlen(fonte), &lexico));
+    VERIFICAR(analisar_sintatico((const unsigned char *)fonte, strlen(fonte), &lexico, &sintatico));
+    VERIFICAR(sintatico.valido && inicio);
+    raiz = procurar_faixa(sintatico.raiz, NO_CASCATA, (size_t)(inicio - fonte),
+                          (size_t)(inicio - fonte) + strlen(trecho));
+    VERIFICAR(raiz && raiz->quantidade_filhos == 2);
+    primeira = raiz->filhos[0];
+    chamada = raiz->filhos[1];
+    VERIFICAR(primeira->tipo == NO_CASCATA && primeira->quantidade_filhos == 2);
+    VERIFICAR(primeira->filhos[0]->tipo == NO_NOME);
+    acesso = primeira->filhos[1];
+    VERIFICAR(acesso->tipo == NO_ACESSO && acesso->quantidade_filhos == 2);
+    VERIFICAR(acesso->filhos[0]->tipo == NO_NOME && acesso->filhos[1]->tipo == NO_LITERAL);
+    VERIFICAR(chamada->tipo == NO_CHAMADA && chamada->quantidade_filhos == 2);
+    VERIFICAR(chamada->filhos[0]->tipo == NO_NOME && chamada->filhos[1]->tipo == NO_PARAMETRO);
+    VERIFICAR(primeira->operador_inicio == (size_t)(strstr(inicio, "?..") - fonte));
+    VERIFICAR(primeira->operador_fim == primeira->operador_inicio + 3);
+    VERIFICAR(raiz->operador_inicio == (size_t)(strstr(inicio, "..save") - fonte));
+    VERIFICAR(raiz->operador_fim == raiz->operador_inicio + 2);
+    VERIFICAR(acesso->operador_inicio == (size_t)(strstr(inicio, "[0]") - fonte));
+    VERIFICAR(chamada->operador_inicio == (size_t)(strstr(inicio, "()") - fonte));
+    liberar_resultado_sintatico(&sintatico);
+    liberar_resultado_lexico(&lexico);
+}
+
+static void verificar_argumento_nomeado(void) {
+    const char *fonte = "void f() { var x = g(a, name: b + c); }";
+    const char *trecho = "name: b + c";
+    const char *inicio = strstr(fonte, trecho);
+    const NoSintatico *argumento, *chamada, *lista;
+    ResultadoLexico lexico;
+    ResultadoSintatico sintatico;
+    VERIFICAR(analisar_lexico((const unsigned char *)fonte, strlen(fonte), &lexico));
+    VERIFICAR(analisar_sintatico((const unsigned char *)fonte, strlen(fonte), &lexico, &sintatico));
+    VERIFICAR(sintatico.valido && inicio);
+    argumento = procurar_faixa(sintatico.raiz, NO_PARAMETRO, (size_t)(inicio - fonte),
+                               (size_t)(inicio - fonte) + strlen(trecho));
+    VERIFICAR(argumento && argumento->quantidade_filhos == 2);
+    VERIFICAR(argumento->filhos[0]->tipo == NO_NOME);
+    VERIFICAR(argumento->filhos[1]->tipo == NO_OPERACAO);
+    VERIFICAR(argumento->filhos[0]->inicio == (size_t)(inicio - fonte));
+    VERIFICAR(argumento->filhos[0]->fim == argumento->filhos[0]->inicio + 4);
+    {
+        const char *chamada_texto = "g(a, name: b + c)";
+        const char *chamada_inicio = strstr(fonte, chamada_texto);
+        VERIFICAR(chamada_inicio);
+        chamada = procurar_faixa(sintatico.raiz, NO_CHAMADA, (size_t)(chamada_inicio - fonte),
+                                 (size_t)(chamada_inicio - fonte) + strlen(chamada_texto));
+    }
+    VERIFICAR(chamada && chamada->quantidade_filhos == 2);
+    lista = chamada->filhos[1];
+    VERIFICAR(lista->tipo == NO_PARAMETRO && lista->quantidade_filhos == 2);
+    VERIFICAR(lista->filhos[0]->tipo == NO_NOME && lista->filhos[1] == argumento);
+    liberar_resultado_sintatico(&sintatico);
+    liberar_resultado_lexico(&lexico);
+}
+
+static void verificar_campo_nomeado_registro(void) {
+    const char *fonte = "void f() { var r = (a, name: b + c); }";
+    const char *registro_texto = "(a, name: b + c)";
+    const char *registro_inicio = strstr(fonte, registro_texto);
+    const char *campo_inicio = strstr(fonte, "name: b + c");
+    const NoSintatico *registro, *campo;
+    ResultadoLexico lexico;
+    ResultadoSintatico sintatico;
+    VERIFICAR(analisar_lexico((const unsigned char *)fonte, strlen(fonte), &lexico));
+    VERIFICAR(analisar_sintatico((const unsigned char *)fonte, strlen(fonte), &lexico, &sintatico));
+    VERIFICAR(sintatico.valido && registro_inicio && campo_inicio);
+    registro = procurar_faixa(sintatico.raiz, NO_REGISTRO, (size_t)(registro_inicio - fonte),
+                               (size_t)(registro_inicio - fonte) + strlen(registro_texto));
+    campo = procurar_faixa(sintatico.raiz, NO_EXPRESSAO, (size_t)(campo_inicio - fonte),
+                            (size_t)(campo_inicio - fonte) + strlen("name: b + c"));
+    VERIFICAR(registro && registro->quantidade_filhos == 2 && campo == registro->filhos[1]);
+    VERIFICAR(registro->filhos[0]->tipo == NO_NOME && campo->quantidade_filhos == 2);
+    VERIFICAR(campo->filhos[0]->tipo == NO_NOME && campo->filhos[1]->tipo == NO_OPERACAO);
+    liberar_resultado_sintatico(&sintatico);
+    liberar_resultado_lexico(&lexico);
+}
+
+static void verificar_campo_nomeado_registro_constante(void) {
+    const char *fonte = "void f() { var r = const (a, name: b); }";
+    const char *trecho = "const (a, name: b)";
+    const char *inicio = strstr(fonte, trecho);
+    const NoSintatico *registro;
+    ResultadoLexico lexico;
+    ResultadoSintatico sintatico;
+    VERIFICAR(analisar_lexico((const unsigned char *)fonte, strlen(fonte), &lexico));
+    VERIFICAR(analisar_sintatico((const unsigned char *)fonte, strlen(fonte), &lexico, &sintatico));
+    VERIFICAR(sintatico.valido && inicio);
+    registro = procurar_faixa(sintatico.raiz, NO_REGISTRO, (size_t)(inicio - fonte),
+                               (size_t)(inicio - fonte) + strlen(trecho));
+    VERIFICAR(registro && registro->quantidade_filhos == 2);
+    VERIFICAR(registro->filhos[0]->tipo == NO_NOME && registro->filhos[1]->tipo == NO_EXPRESSAO);
+    VERIFICAR(registro->filhos[1]->quantidade_filhos == 2);
+    liberar_resultado_sintatico(&sintatico);
+    liberar_resultado_lexico(&lexico);
+}
+
+static void verificar_recuperacao_argumento_nomeado(void) {
+    const char *fonte = "void f() { g(name:); print(1); }";
+    const char *nome = strstr(fonte, "name:");
+    const char *seguinte = strstr(fonte, "print(1)");
+    const NoSintatico *argumento;
+    ResultadoLexico lexico;
+    ResultadoSintatico sintatico;
+    VERIFICAR(analisar_lexico((const unsigned char *)fonte, strlen(fonte), &lexico));
+    VERIFICAR(analisar_sintatico((const unsigned char *)fonte, strlen(fonte), &lexico, &sintatico));
+    VERIFICAR(!sintatico.valido && sintatico.quantidade_erros && sintatico.raiz->recuperado);
+    VERIFICAR(nome && seguinte);
+    argumento = procurar_faixa(sintatico.raiz, NO_PARAMETRO, (size_t)(nome - fonte),
+                               (size_t)(nome - fonte) + strlen("name:"));
+    VERIFICAR(argumento && argumento->recuperado && argumento->quantidade_filhos == 2);
+    VERIFICAR(argumento->filhos[1]->tipo == NO_RECUPERADO && argumento->filhos[1]->recuperado);
+    VERIFICAR(procurar_faixa(sintatico.raiz, NO_CHAMADA, (size_t)(seguinte - fonte),
+                             (size_t)(seguinte - fonte) + strlen("print(1)")));
+    liberar_resultado_sintatico(&sintatico);
+    liberar_resultado_lexico(&lexico);
+}
+
 static void verificar_throw(void) {
     const char *fonte = "void f() { var x = throw a + b; }";
     const char *trecho = strstr(fonte, "throw a + b");
@@ -588,6 +714,12 @@ static void verificar_unarios_incompletos(void) {
 }
 
 int main(void) {
+    verificar_familia("void f() { var r = (a, name:); print(1); }", 0, NO_CHAMADA);
+    verificar_campo_nomeado_registro_constante();
+    verificar_campo_nomeado_registro();
+    verificar_recuperacao_argumento_nomeado();
+    verificar_argumento_nomeado();
+    verificar_cadeia_de_cascatas();
     verificar_construtor_new_generico();
     verificar_familia("void f() { var a = new C<int>.new(); var b = const C<int>.new(x: 1); }", 1, NO_CHAMADA);
     verificar_familia("void f() { var x = f<int Function({required String name})>(); }", 1, NO_CHAMADA);

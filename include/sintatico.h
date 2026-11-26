@@ -54,6 +54,12 @@ typedef struct NoSintatico {
     size_t quantidade_filhos;
 } NoSintatico;
 
+/* Em uma chamada, a lista de argumentos e um NO_PARAMETRO. Um argumento
+   nomeado e outro NO_PARAMETRO dentro dessa lista, com o nome e o valor como
+   filhos, nessa ordem; argumentos posicionais sao filhos diretos da lista.
+   Em NO_REGISTRO, um campo nomeado e um NO_EXPRESSAO com nome e valor como
+   filhos; campos posicionais sao filhos diretos do registro. */
+
 typedef struct {
     size_t inicio, tamanho, linha;
     const char *esperado, *mensagem;

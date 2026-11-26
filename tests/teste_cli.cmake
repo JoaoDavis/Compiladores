@@ -1,5 +1,16 @@
 set(entrada "${PASTA}/teste_cli.dart")
-foreach(expressao "a.[b]" "a.this" "a?.new" "a().new" "#=" "a++.x" "a++<T>" "a..x++" "super" "super<T>" "C.new = b" "C<T>.new++" "!super" "super ?? a" "super?.a" "a is void" "a as void" "const [a] = b" "[a + b] = value" "[a as T as U] = value" "f<T,>()" "f<List<T,>>()" "<T,>[]" "() sync => 1" "() async* => 1" "(a) += b" "[a, b] += c")
+foreach(expressao
+        "a ? b : c" "throw obj..f()" "obj?..x..save()" "a?[i]"
+        "f<int>(name: x)" "new C<int>.new(x: 1)" "C.new" "#[]="
+        "(a, name: b)" "<int>[1, ...xs]" "{'a': 1}"
+        "switch (v) { _ => 1 }" "(int x) => x + 1" "await f()")
+    file(WRITE "${entrada}" "void f() { var x = ${expressao}; }")
+    execute_process(COMMAND "${PROGRAMA}" "${entrada}" RESULT_VARIABLE status OUTPUT_VARIABLE saida)
+    if(NOT status EQUAL 0 OR NOT saida MATCHES "Resultado: sintaxe valida")
+        message(FATAL_ERROR "CLI rejeitou expressao valida ${expressao}: ${saida}")
+    endif()
+endforeach()
+foreach(expressao "a.[b]" "a.this" "a?.new" "a().new" "#=" "a++.x" "a++<T>" "a..x++" "super" "super<T>" "C.new = b" "C<T>.new++" "!super" "super ?? a" "super?.a" "a is void" "a as void" "const [a] = b" "[a + b] = value" "[a as T as U] = value" "f<T,>()" "f<List<T,>>()" "<T,>[]" "a ? : c" "throw" "f(name:)" "switch (v) { _ 1 }" "new C" "() sync => 1" "() async* => 1" "(a) += b" "[a, b] += c")
     file(WRITE "${entrada}" "void f() { var x = ${expressao}; print(1); }")
     execute_process(COMMAND "${PROGRAMA}" "${entrada}" RESULT_VARIABLE status OUTPUT_VARIABLE saida)
     if(NOT status EQUAL 0 OR NOT saida MATCHES "Resultado: sintaxe invalida")
