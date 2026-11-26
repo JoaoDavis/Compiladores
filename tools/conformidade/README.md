@@ -2,7 +2,9 @@
 
 Este procedimento opcional compara a validade retornada pela API C com o
 parser ANTLR gerado de `tools/spec_parser/Dart.g` do SDK Dart na tag `3.6.0`.
-Ele não substitui os testes de AST e de CLI do CTest. Os arquivos gerados e as
+Para entradas válidas também verifica limites, faixas de operadores, inclusão
+dos filhos nas faixas dos pais e ausência de marcas de recuperação na AST.
+Ele não substitui os testes de relações específicas da AST e de CLI do CTest. Os arquivos gerados e as
 dependências ficam em `build/` e não são necessários para a compilação normal.
 
 No Windows, com Python 3, GCC, Java 8 e o compilador Java Eclipse 4.6.1:

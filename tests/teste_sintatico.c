@@ -458,6 +458,48 @@ static void verificar_operadores_binarios(void) {
     }
 }
 
+static void verificar_par_operadores(const char *fonte, const char *trecho,
+                                    TipoNoSintatico tipo, const char *raiz_operador,
+                                    const char *interno_operador, size_t indice_interno) {
+    const char *inicio = strstr(fonte, trecho);
+    const char *meio;
+    const NoSintatico *raiz, *interno;
+    const NoSintatico *folhas[3];
+    const char *posicoes[3];
+    ResultadoLexico lexico;
+    ResultadoSintatico sintatico;
+    size_t i;
+    VERIFICAR(inicio && indice_interno < 2);
+    meio = strstr(inicio, " b ");
+    VERIFICAR(meio);
+    VERIFICAR(analisar_lexico((const unsigned char *)fonte, strlen(fonte), &lexico));
+    VERIFICAR(analisar_sintatico((const unsigned char *)fonte, strlen(fonte), &lexico, &sintatico));
+    VERIFICAR(sintatico.valido);
+    raiz = procurar_faixa(sintatico.raiz, tipo, (size_t)(inicio - fonte),
+                          (size_t)(inicio - fonte) + strlen(trecho));
+    VERIFICAR(raiz && raiz->quantidade_filhos == 2);
+    VERIFICAR(raiz->operador_fim - raiz->operador_inicio == strlen(raiz_operador));
+    VERIFICAR(memcmp(fonte + raiz->operador_inicio, raiz_operador, strlen(raiz_operador)) == 0);
+    interno = raiz->filhos[indice_interno];
+    VERIFICAR(interno->tipo == tipo && interno->quantidade_filhos == 2);
+    VERIFICAR(interno->filhos[0]->tipo == NO_NOME && interno->filhos[1]->tipo == NO_NOME);
+    VERIFICAR(raiz->filhos[1 - indice_interno]->tipo == NO_NOME);
+    VERIFICAR(interno->operador_fim - interno->operador_inicio == strlen(interno_operador));
+    VERIFICAR(memcmp(fonte + interno->operador_inicio, interno_operador, strlen(interno_operador)) == 0);
+    folhas[0] = indice_interno == 0 ? interno->filhos[0] : raiz->filhos[0];
+    folhas[1] = interno->filhos[indice_interno == 0 ? 1 : 0];
+    folhas[2] = indice_interno == 0 ? raiz->filhos[1] : interno->filhos[1];
+    posicoes[0] = inicio;
+    posicoes[1] = meio + 1;
+    posicoes[2] = inicio + strlen(trecho) - 1;
+    for (i = 0; i < 3; ++i) {
+        VERIFICAR(folhas[i]->inicio == (size_t)(posicoes[i] - fonte));
+        VERIFICAR(folhas[i]->fim == folhas[i]->inicio + 1);
+    }
+    liberar_resultado_sintatico(&sintatico);
+    liberar_resultado_lexico(&lexico);
+}
+
 static void verificar_matriz_precedencia(void) {
     static const struct { const char *texto; int nivel; } operadores[] = {
         {"??", 0}, {"||", 1}, {"&&", 2}, {"==", 3}, {"!=", 3},
@@ -474,11 +516,9 @@ static void verificar_matriz_precedencia(void) {
             snprintf(trecho, sizeof(trecho), "a %s b %s c", operadores[i].texto, operadores[j].texto);
             snprintf(fonte, sizeof(fonte), "void f() { var x = %s; }", trecho);
             if (operadores[i].nivel < operadores[j].nivel)
-                verificar_expressao(fonte, trecho, NO_OPERACAO, NO_NOME,
-                                   NO_OPERACAO, operadores[i].texto);
+                verificar_par_operadores(fonte, trecho, NO_OPERACAO, operadores[i].texto, operadores[j].texto, 1);
             else
-                verificar_expressao(fonte, trecho, NO_OPERACAO, NO_OPERACAO,
-                                   NO_NOME, operadores[j].texto);
+                verificar_par_operadores(fonte, trecho, NO_OPERACAO, operadores[j].texto, operadores[i].texto, 0);
         }
     }
 }
@@ -509,8 +549,7 @@ static void verificar_associatividade_atribuicoes(void) {
             char fonte[128], trecho[64];
             snprintf(trecho, sizeof(trecho), "a %s b %s c", ops[i], ops[j]);
             snprintf(fonte, sizeof(fonte), "void f() { %s; }", trecho);
-            verificar_expressao(fonte, trecho, NO_ATRIBUICAO, NO_NOME,
-                                NO_ATRIBUICAO, ops[i]);
+            verificar_par_operadores(fonte, trecho, NO_ATRIBUICAO, ops[i], ops[j], 1);
         }
 }
 

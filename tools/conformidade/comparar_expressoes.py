@@ -60,6 +60,9 @@ expressions += ["''", '""', "'hello'", '"hello"', "'''hello'''", '"""hello"""',
                 "'$a ${f({'x':1})} $b'", "'\\$name'", "'\\\\$name'",
                 "'${f((a) => a)}'", "'${switch(x){_ => 1}}'", "'${}'",
                 "'${x'", "'abc", "'\\xZZ'"]
+expressions += ['0', '42', '1_000', '12__34', '1_', '0x1', '0xFF_01', '0x_1',
+                '0x', '.5', '1.5', '1.', '1.e2', '1e2', '1e-2', '1e+',
+                '1_2.3_4e5_6', '0b101', '0123', '-0x10']
 guard_expressions = ['a', '(a)', 'a && b', 'a || b && c', 'a ? b : c',
                      'a = b', 'f(a)', 'f((x) => x)', '(x) => x', '(x) => (y)',
                      'switch (v) { _ => true }', "'${x}'", 'await f()',
@@ -70,16 +73,20 @@ expressions += ['switch (v) { ' + pattern + ' when ' + guard + ' => result }'
 type_arguments = ['T', 'List<T>', 'Map<String, List<int>>', 'void Function(int)', '(int, String)',
                   'void Function<T extends num>(T)', 'int Function({required String name})',
                   'int Function(int, [String])', '(int x, {String name})',
+                  'Map<String, (int, {String name})>', 'void Function(void Function(int))',
+                  'List<Map<String, List<int?>>>', 'int Function<T extends num>(T, {T value})',
                   'T?', 'List<T?>', 'T extends num', '', 'T,']
 expressions += ['f<' + typ + '>' + suffix for typ in type_arguments
-                for suffix in ['', '(a)', '[0]', '?.x', '!', '..x', ' + 1', ' == x', ' = x']]
+                for suffix in ['', '(a)', '[0]', '?[0]', '?.x', '!', '..x', '?..x',
+                               ' + 1', ' == x', ' = x']]
 data = '\n'.join(expressions) + '\n'
 reference = subprocess.run(['java', '-cp', 'build/antlr-dart;build/antlr-4.9.3-complete.jar', 'ProbeLote'],
                            input=data, capture_output=True, text=True, encoding='utf-8', errors='replace', check=True)
 local = subprocess.run(['build/probe_lote.exe'], input=data, capture_output=True,
                        text=True, encoding='utf-8', errors='replace', check=True)
 ref, got = reference.stdout.splitlines(), local.stdout.splitlines()
-assert len(ref) == len(got) == len(expressions), (len(ref), len(got), len(expressions), reference.stderr, local.stderr)
+if len(ref) != len(expressions) or len(got) != len(expressions):
+    raise RuntimeError((len(ref), len(got), len(expressions), reference.stderr, local.stderr))
 mismatches = [(s, a, b) for s, a, b in zip(expressions, ref, got) if a != b]
 for s, a, b in mismatches:
     print(('REJEITADA' if a == '1' else 'ACEITA'), s)
