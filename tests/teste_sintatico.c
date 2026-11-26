@@ -422,6 +422,29 @@ static void verificar_instanciacao(void) {
     liberar_resultado_lexico(&lexico);
 }
 
+static void verificar_construtor_new_generico(void) {
+    const char *fonte = "void f() { var x = new C<int>.new(name: 1); }";
+    const char *trecho = "new C<int>.new(name: 1)";
+    const char *inicio = strstr(fonte, trecho);
+    const NoSintatico *no;
+    ResultadoLexico lexico;
+    ResultadoSintatico sintatico;
+    VERIFICAR(analisar_lexico((const unsigned char *)fonte, strlen(fonte), &lexico));
+    VERIFICAR(analisar_sintatico((const unsigned char *)fonte, strlen(fonte), &lexico, &sintatico));
+    VERIFICAR(sintatico.valido && inicio);
+    no = procurar_faixa(sintatico.raiz, NO_CHAMADA, (size_t)(inicio - fonte),
+                        (size_t)(inicio - fonte) + strlen(trecho));
+    VERIFICAR(no && no->quantidade_filhos == 3);
+    VERIFICAR(no->filhos[0]->tipo == NO_TIPO && no->filhos[1]->tipo == NO_NOME);
+    VERIFICAR(no->filhos[2]->tipo == NO_PARAMETRO);
+    VERIFICAR(no->filhos[1]->fim - no->filhos[1]->inicio == 3);
+    VERIFICAR(memcmp(fonte + no->filhos[1]->inicio, "new", 3) == 0);
+    VERIFICAR(no->operador_inicio == (size_t)(strstr(inicio, "(name") - fonte));
+    VERIFICAR(no->operador_fim == no->operador_inicio + 1);
+    liberar_resultado_sintatico(&sintatico);
+    liberar_resultado_lexico(&lexico);
+}
+
 static void verificar_throw(void) {
     const char *fonte = "void f() { var x = throw a + b; }";
     const char *trecho = strstr(fonte, "throw a + b");
@@ -565,6 +588,8 @@ static void verificar_unarios_incompletos(void) {
 }
 
 int main(void) {
+    verificar_construtor_new_generico();
+    verificar_familia("void f() { var a = new C<int>.new(); var b = const C<int>.new(x: 1); }", 1, NO_CHAMADA);
     verificar_familia("void f() { var x = f<int Function({required String name})>(); }", 1, NO_CHAMADA);
     verificar_familia("void f() { var x = f<(int x, {String name})>(); }", 1, NO_CHAMADA);
     verificar_familia("void f() { var x = f<T,>(); print(1); }", 0, NO_CHAMADA);

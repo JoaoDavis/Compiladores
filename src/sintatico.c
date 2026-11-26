@@ -852,7 +852,7 @@ static NoSintatico *primaria(Parser *p) {
         consumir(p);
         filho(p, no, tipo(p));
         if (tomar(p, ".")) {
-            if (nome(p)) filho(p, no, folha(p, NO_NOME));
+            if (nome(p) || aceita(p, "new")) filho(p, no, folha(p, NO_NOME));
             else exigir(p, "nome", no);
         }
         if (aceita(p, "(")) {

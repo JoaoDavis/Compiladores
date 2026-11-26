@@ -23,7 +23,7 @@ certifica conformidade integral da issue #5.
 | `await` e `yield` contextuais | API e CLI verificam nomes em corpos síncronos, rejeição em corpos assíncronos e restauração em funções aninhadas; o parser ANTLR gerado de `Dart.g` confirma `await - a`, `await()`, `await[0]`, `await[0] = v`, `await[0]++` e `yield * a` | Outras ambiguidades e faixas com seletores aninhados |
 | Guardas em coleções e `switch` | API verifica filhos, faixas, funções em guardas e vinte níveis de aninhamento; CLI verifica aceitação e recuperação de guarda incompleta | Demais combinações de padrões, guardas e funções |
 
-Foi executada uma comparação adicional de validade de 1.914 combinações de
+Foi executada uma comparação adicional de validade de 2.142 combinações de
 operadores, atribuições, seletores, símbolos, coleções, registros, funções e padrões contra o parser ANTLR 4.9.3 gerado da
 gramática fixada; após as correções, não houve divergências nesse conjunto.
 O [procedimento de reprodução](../tools/conformidade/README.md) e o corpus estão

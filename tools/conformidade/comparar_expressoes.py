@@ -79,6 +79,15 @@ type_arguments = ['T', 'List<T>', 'Map<String, List<int>>', 'void Function(int)'
 expressions += ['f<' + typ + '>' + suffix for typ in type_arguments
                 for suffix in ['', '(a)', '[0]', '?[0]', '?.x', '!', '..x', '?..x',
                                ' + 1', ' == x', ' = x']]
+constructor_names = ['C', 'p.C', 'C.named', 'p.C.named', 'C<T>', 'p.C<T>',
+                     'C<T>.named', 'p.C<T>.named', 'C<T>.new', 'C<>', 'C<T,>']
+constructor_args = ['()', '(a)', '(a, b)', '(name: a)', '(a, name: b)', '(,)', '(name:)', '']
+expressions += [prefix + name + args for prefix in ['new ', 'const ']
+                for name in constructor_names for args in constructor_args]
+arguments = ['', 'a', 'a,b', 'a,', 'name:a', 'a,name:b', 'a,,b', ',a', 'name:',
+             'name:a,', 'a:b,c:d', '...a', 'if (x) y']
+expressions += [callee + '(' + args + ')' for callee in ['f', 'obj.f', 'f<T>', 'super']
+                for args in arguments]
 data = '\n'.join(expressions) + '\n'
 reference = subprocess.run(['java', '-cp', 'build/antlr-dart;build/antlr-4.9.3-complete.jar', 'ProbeLote'],
                            input=data, capture_output=True, text=True, encoding='utf-8', errors='replace', check=True)

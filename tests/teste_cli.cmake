@@ -6,7 +6,7 @@ foreach(expressao "a.[b]" "a.this" "a?.new" "a().new" "#=" "a++.x" "a++<T>" "a..
         message(FATAL_ERROR "CLI aceitou expressao invalida ${expressao}: ${saida}")
     endif()
 endforeach()
-file(WRITE "${entrada}" "void f() { var a = #void; var b = #[]=; var c = () sync* { yield 1; }; var d = f<T>[0]; var r = (x: 1,); var xs = [1, ...?ys, if (ok) 2 else 3]; var empty = <int>[]; var typed = f<int Function({required String name})>(); var s = 'a $x \${y} $z'; Point(x: a) = value; [x && y || z] = value; }")
+file(WRITE "${entrada}" "void f() { var a = #void; var b = #[]=; var c = () sync* { yield 1; }; var d = f<T>[0]; var r = (x: 1,); var xs = [1, ...?ys, if (ok) 2 else 3]; var empty = <int>[]; var typed = f<int Function({required String name})>(); var obj = new C<int>.new(); var s = 'a $x \${y} $z'; Point(x: a) = value; [x && y || z] = value; }")
 execute_process(COMMAND "${PROGRAMA}" "${entrada}" RESULT_VARIABLE status OUTPUT_VARIABLE saida)
 if(NOT status EQUAL 0 OR NOT saida MATCHES "Resultado: sintaxe valida")
     message(FATAL_ERROR "CLI rejeitou simbolo ou funcao valida: ${saida}")
