@@ -19,12 +19,12 @@ certifica conformidade integral da issue #5.
 | Seletores após argumentos de tipo | API verifica `f<T>[0]` e sua AST, acesso nulo, asserção e cascata; rejeita `a++<T>` | Demais ambiguidades entre genéricos e comparações |
 | Argumentos nomeados | API verifica lista, associação entre nome e valor, faixas e recuperação; CLI cobre argumentos válidos e valor ausente | Demais combinações aninhadas e genéricas |
 | Atribuição de padrões | API verifica padrões de lista, mapa, registro e objeto, inclusive tipo qualificado, argumentos de função e campo abreviado; CLI verifica padrão de objeto | Outras alternativas de padrão, erros e faixas aninhadas |
-| Operadores de tipo | `is!`, `as` e rejeição de `as !T` | Tipos e operadores em todos os contextos, faixas e CLI |
+| Operadores de tipo | API verifica `is!`, `as`, tipos anuláveis aninhados, condicionais e precedência; o corpus compara operadores antes e depois de testes e conversões | Demais tipos, contextos e faixas na CLI |
 | Unários e `super` | API verifica precedência de prefixos e pós-fixos, operandos ausentes e formas válidas e inválidas de `super`; CLI cobre várias formas inválidas | Todas as combinações com seletores e contextos |
 | `await` e `yield` contextuais | API e CLI verificam nomes em corpos síncronos, rejeição em corpos assíncronos e restauração em funções aninhadas; o parser ANTLR gerado de `Dart.g` confirma `await - a`, `await()`, `await[0]`, `await[0] = v`, `await[0]++` e `yield * a` | Outras ambiguidades e faixas com seletores aninhados |
 | Guardas em coleções e `switch` | API verifica filhos, faixas, funções em guardas e vinte níveis de aninhamento; CLI verifica aceitação e recuperação de guarda incompleta | Demais combinações de padrões, guardas e funções |
 
-Foi executada uma comparação adicional de validade de 2.587 combinações de
+Foi executada uma comparação adicional de validade de 3.107 combinações de
 operadores, atribuições, seletores, símbolos, coleções, registros, funções e padrões contra o parser ANTLR 4.9.3 gerado da
 gramática fixada; após as correções, não houve divergências nesse conjunto.
 O [procedimento de reprodução](../tools/conformidade/README.md) e o corpus estão

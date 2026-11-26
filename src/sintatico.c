@@ -16,6 +16,7 @@ typedef struct {
     Token gt_virtual;
     unsigned profundidade;
     int tipo_em_expressao;
+    unsigned profundidade_tipo;
     int sem_cascata;
     int super_unario;
     int contexto_async;
@@ -219,6 +220,7 @@ static NoSintatico *expressao_embutida(Parser *p) {
     return no;
 }
 static NoSintatico *tipo(Parser *p);
+static int precedencia(Parser *p);
 static NoSintatico *padrao(Parser *p);
 static int inicia_padrao_objeto(Parser *p, size_t *abertura);
 static NoSintatico *parametros(Parser *p);
@@ -362,9 +364,23 @@ static NoSintatico *lista_tipos(Parser *p, const char *abertura, const char *fec
     return lista_tipos_com_limites(p, abertura, fechamento, 1);
 }
 
+static int interrogacao_de_tipo(Parser *p) {
+    Parser seguinte = *p;
+    int prec;
+    if (!aceita(p, "?")) return 0;
+    if (!p->tipo_em_expressao || p->profundidade_tipo > 1) return 1;
+    consumir(&seguinte);
+    prec = precedencia(&seguinte);
+    return fim(&seguinte) || aceita(&seguinte, ")") || aceita(&seguinte, ";") ||
+           aceita(&seguinte, "?") || aceita(&seguinte, ",") ||
+           aceita(&seguinte, "]") || aceita(&seguinte, "}") ||
+           (prec > 0 && prec <= 8);
+}
+
 static NoSintatico *tipo(Parser *p) {
     NoSintatico *no;
     if (!entrar(p)) return folha(p, NO_RECUPERADO);
+    ++p->profundidade_tipo;
     no = novo(p, NO_TIPO);
     if (tomar(p, "(")) {
         while (!fim(p) && !aceita(p, ")")) {
@@ -394,16 +410,7 @@ static NoSintatico *tipo(Parser *p) {
         erro(p, "tipo", "Tipo esperado");
         no->recuperado = 1;
     }
-    while (aceita(p, "?") &&
-           (!p->tipo_em_expressao ||
-            p->posicao + 1 >= p->lexico->quantidade_tokens ||
-            igual_token(p, &p->lexico->tokens[p->posicao + 1], ")") ||
-            igual_token(p, &p->lexico->tokens[p->posicao + 1], ";") ||
-            igual_token(p, &p->lexico->tokens[p->posicao + 1], "?") ||
-            igual_token(p, &p->lexico->tokens[p->posicao + 1], ",") ||
-            igual_token(p, &p->lexico->tokens[p->posicao + 1], "]") ||
-            igual_token(p, &p->lexico->tokens[p->posicao + 1], "}")))
-        consumir(p);
+    while (interrogacao_de_tipo(p)) consumir(p);
     if (tomar(p, "Function")) {
         if (aceita(p, "<")) filho(p, no, lista_tipos(p, "<", ">"));
         if (exigir(p, "(", no)) {
@@ -428,9 +435,10 @@ static NoSintatico *tipo(Parser *p) {
             }
             exigir(p, ")", no);
         }
-        tomar(p, "?");
+        if (interrogacao_de_tipo(p)) consumir(p);
     }
     encerrar(p, no);
+    --p->profundidade_tipo;
     --p->profundidade;
     return no;
 }
@@ -1329,6 +1337,13 @@ static NoSintatico *continuar_expressao(Parser *p, NoSintatico *esq,
                 if (void_invalido) tipo_operando->recuperado = 1;
                 filho(p, no, tipo_operando);
                 p->tipo_em_expressao = anterior;
+                if (precedencia(p) > 8 || aceita(p, "(") || aceita(p, "[") ||
+                    aceita(p, ".") || aceita(p, "?.") ||
+                    aceita(p, "!") || aceita(p, "++") || aceita(p, "--") ||
+                    (aceita(p, "?") && proximo(p, "["))) {
+                    erro(p, "operador de precedencia inferior", "Operador apos teste ou conversao de tipo");
+                    no->recuperado = 1;
+                }
             } else filho(p, no, expressao(p, prec + (prec == 1 ? 0 : 1)));
         } else break;
         encerrar(p, no);

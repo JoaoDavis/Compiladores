@@ -100,6 +100,14 @@ outer_patterns = ['(a)', '(a,b)', '(:a)', '[a,...b]', '<int>[a,b]', "{'a':a}",
 expressions += [pattern + op + right for pattern in outer_patterns
                 for op in [' = ', ' += ', ' ??= ']
                 for right in ['value', 'a = b', 'throw e', 'obj..x', '']]
+type_tests = ['is T', 'is! T', 'as T', 'is void Function(int)', 'as List<int>', 'is void',
+              'is T?', 'as T?', 'is void Function(int)?', 'is List<T?>']
+binary_ops = ['*', '/', '~/', '%', '+', '-', '<<', '>>', '>>>', '&', '^', '|',
+              '<', '>', '<=', '>=', '==', '!=', '&&', '||', '??']
+expressions += ['a ' + test + ' ' + op + ' b' for test in type_tests for op in binary_ops]
+expressions += ['a ' + op + ' b ' + test for op in binary_ops for test in type_tests]
+expressions += ['a ' + test + suffix for test in type_tests
+                for suffix in ['.x', '?.x', '[0]', '?[0]', '()', '!', '++', '..x', '?..x', ' ? b : c']]
 data = '\n'.join(expressions) + '\n'
 reference = subprocess.run(['java', '-cp', 'build/antlr-dart;build/antlr-4.9.3-complete.jar', 'ProbeLote'],
                            input=data, capture_output=True, text=True, encoding='utf-8', errors='replace', check=True)

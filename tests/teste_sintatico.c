@@ -714,6 +714,19 @@ static void verificar_unarios_incompletos(void) {
 }
 
 int main(void) {
+    verificar_familia("void f() { var x = a is T? && b; }", 1, NO_OPERACAO);
+    verificar_familia("void f() { var x = a is List<T?> && b; }", 1, NO_OPERACAO);
+    verificar_expressao("void f() { var x = a is List<T?> && b; }", "a is List<T?> && b",
+                       NO_OPERACAO, NO_OPERACAO, NO_NOME, "&&");
+    verificar_expressao("void f() { var x = a is List<T?> && b; }", "a is List<T?>",
+                       NO_OPERACAO, NO_NOME, NO_TIPO, "is");
+    verificar_familia("void f() { var x = a is T ? b : c; }", 1, NO_CONDICIONAL);
+    verificar_familia("void f() { var x = a is T?.x; print(1); }", 0, NO_CHAMADA);
+    verificar_familia("void f() { var x = a as List<int>.x; print(1); }", 0, NO_CHAMADA);
+    verificar_familia("void f() { var x = a is void Function(int) ? b : c; }", 1, NO_CONDICIONAL);
+    verificar_familia("void f() { var x = a is T + b; print(1); }", 0, NO_CHAMADA);
+    verificar_familia("void f() { var x = a as T * b; print(1); }", 0, NO_CHAMADA);
+    verificar_familia("void f() { var x = (a is T) + b; var y = a + b as T; }", 1, NO_OPERACAO);
     verificar_familia("void f() { var r = (a, name:); print(1); }", 0, NO_CHAMADA);
     verificar_campo_nomeado_registro_constante();
     verificar_campo_nomeado_registro();
