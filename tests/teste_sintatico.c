@@ -526,6 +526,14 @@ static void verificar_unarios_incompletos(void) {
 }
 
 int main(void) {
+    verificar_familia("void f() { var x = f<int Function({required String name})>(); }", 1, NO_CHAMADA);
+    verificar_familia("void f() { var x = f<(int x, {String name})>(); }", 1, NO_CHAMADA);
+    verificar_familia("void f() { var x = f<T,>(); print(1); }", 0, NO_CHAMADA);
+    verificar_familia("void f() { var x = <T,>[]; print(1); }", 0, NO_CHAMADA);
+    verificar_familia("void f() { var x = < >[]; print(1); }", 0, NO_CHAMADA);
+    verificar_familia("void f() { var x = f<List<T,>>(); print(1); }", 0, NO_CHAMADA);
+    verificar_familia("void f<T,>() {} void ok() {}", 0, NO_FUNCAO);
+    verificar_familia("void f<T, U>() { var x = f<List<T>, U>(); }", 1, NO_CHAMADA);
     verificar_texto_de_strings();
     verificar_guardas_aninhadas();
     verificar_guarda_com_funcao();

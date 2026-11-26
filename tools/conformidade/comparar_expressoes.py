@@ -49,6 +49,30 @@ expressions += ['switch (value) { ' + pattern + guard + ' => x, _ => y }'
 expressions += ['switch (v) { _ when ' + guard + ' => result }' for guard in
                 ['(a)', '(a) => (b)', 'f((a) => a)', 'a + (b)', '(a) && (b)',
                  'switch (v) { _ => true }', '[1, 2].isEmpty', "(a) => '${x}'", '']]
+expressions += [word + suffix for word in ['await', 'yield', 'get', 'set', 'when', 'async', 'sync']
+                for suffix in ['', '()', '(a)', '[0]', '?.x', '..x', '++', '--', ' + a', ' - a',
+                               ' * a', ' !a', ' = a', '(a).x = b', '[0]++']]
+expressions += [left + op + right for left in ['a', 'a.x', 'a[i]', 'a()', '(a)', '[a]', 'C.new']
+                for op in [' = ', ' ??= ', ' += ', ' *= ', ' ~/= ', ' >>>= ']
+                for right in ['b', 'c = d', 'throw e', 'obj..x']]
+expressions += ["''", '""', "'hello'", '"hello"', "'''hello'''", '"""hello"""',
+                "r'hello $name'", 'r"hello ${name}"', "'a' 'b'", "'a' '${x}' 'b'",
+                "'$a ${f({'x':1})} $b'", "'\\$name'", "'\\\\$name'",
+                "'${f((a) => a)}'", "'${switch(x){_ => 1}}'", "'${}'",
+                "'${x'", "'abc", "'\\xZZ'"]
+guard_expressions = ['a', '(a)', 'a && b', 'a || b && c', 'a ? b : c',
+                     'a = b', 'f(a)', 'f((x) => x)', '(x) => x', '(x) => (y)',
+                     'switch (v) { _ => true }', "'${x}'", 'await f()',
+                     'throw e', 'a..x', '']
+case_patterns = ['_', 'a', 'int x', '[var x]', 'Point(x: var x)', '>= 0', 'a || b']
+expressions += ['switch (v) { ' + pattern + ' when ' + guard + ' => result }'
+                for pattern in case_patterns for guard in guard_expressions]
+type_arguments = ['T', 'List<T>', 'Map<String, List<int>>', 'void Function(int)', '(int, String)',
+                  'void Function<T extends num>(T)', 'int Function({required String name})',
+                  'int Function(int, [String])', '(int x, {String name})',
+                  'T?', 'List<T?>', 'T extends num', '', 'T,']
+expressions += ['f<' + typ + '>' + suffix for typ in type_arguments
+                for suffix in ['', '(a)', '[0]', '?.x', '!', '..x', ' + 1', ' == x', ' = x']]
 data = '\n'.join(expressions) + '\n'
 reference = subprocess.run(['java', '-cp', 'build/antlr-dart;build/antlr-4.9.3-complete.jar', 'ProbeLote'],
                            input=data, capture_output=True, text=True, encoding='utf-8', errors='replace', check=True)

@@ -329,10 +329,14 @@ static int inicia_nome_tipo(Parser *p) {
 static NoSintatico *lista_tipos_com_limites(Parser *p, const char *abertura,
                                           const char *fechamento, int parametros) {
     NoSintatico *no = novo(p, NO_TIPO);
+    int espera_tipo = 1;
     exigir(p, abertura, no);
-    while (!fim(p) && !aceita(p, fechamento) && !p->gt_pendente) {
+    while (!fim(p) && !aceita(p, fechamento) && !p->gt_pendente &&
+           !(strcmp(fechamento, ">") == 0 && atual(p)->tamanho &&
+             p->entrada[atual(p)->inicio] == '>')) {
         size_t antes = p->posicao;
         filho(p, no, tipo(p));
+        espera_tipo = 0;
         if (tomar(p, "extends")) {
             if (!parametros) {
                 erro(p, "argumento de tipo", "Limite nao permitido em argumento de tipo");
@@ -341,7 +345,12 @@ static NoSintatico *lista_tipos_com_limites(Parser *p, const char *abertura,
             filho(p, no, tipo(p));
         }
         if (!tomar(p, ",")) break;
+        espera_tipo = 1;
         if (p->posicao == antes) break;
+    }
+    if (espera_tipo) {
+        erro(p, "tipo", "Tipo esperado na lista");
+        no->recuperado = 1;
     }
     if (strcmp(fechamento, ">") == 0) fechar_generico(p, no);
     else exigir(p, fechamento, no);
@@ -1060,8 +1069,7 @@ static int argumentos_tipo_em_seletor(Parser *p, int parametros) {
                        precedencia(&seguinte) > 1) &&
                        lista_tipos_termina_em(p, i + 1, parametros);
             }
-        } else if (igual_token(p, t, ";") || igual_token(p, t, "{") ||
-                   igual_token(p, t, "}")) return 0;
+        } else if (igual_token(p, t, ";")) return 0;
     }
     return 0;
 }
