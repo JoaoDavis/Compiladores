@@ -86,6 +86,24 @@ static void verificar_interpolacoes_mistas(void) {
     liberar_resultado_lexico(&lexico);
 }
 
+static void verificar_texto_de_strings(void) {
+    const char *fonte = "void f() { var a = 'abc'; var b = r'def'; var c = 'ghi${x}'; var d = '''jkl\nmno'''; }";
+    const char *textos[] = {"abc", "def", "ghi", "jkl\nmno"};
+    ResultadoLexico lexico;
+    ResultadoSintatico sintatico;
+    size_t i;
+    VERIFICAR(analisar_lexico((const unsigned char *)fonte, strlen(fonte), &lexico));
+    VERIFICAR(analisar_sintatico((const unsigned char *)fonte, strlen(fonte), &lexico, &sintatico));
+    VERIFICAR(sintatico.valido);
+    for (i = 0; i < sizeof(textos) / sizeof(textos[0]); ++i) {
+        const char *inicio = strstr(fonte, textos[i]);
+        VERIFICAR(inicio && procurar_faixa(sintatico.raiz, NO_LITERAL, (size_t)(inicio - fonte),
+                                           (size_t)(inicio - fonte) + strlen(textos[i])));
+    }
+    liberar_resultado_sintatico(&sintatico);
+    liberar_resultado_lexico(&lexico);
+}
+
 static const NoSintatico *procurar_faixa(const NoSintatico *no,
                                          TipoNoSintatico tipo,
                                          size_t inicio, size_t fim) {
@@ -221,6 +239,59 @@ static void verificar_genericos_e_deslocamento(void) {
     VERIFICAR(operacao->operador_fim == operacao->operador_inicio + 2);
     liberar_resultado_sintatico(&sintatico);
     liberar_resultado_lexico(&lexico);
+}
+
+static void verificar_guarda_em_colecao(void) {
+    const char *fonte = "void f() { var xs = [if (obj case int x when x > 0) x]; }";
+    const char *trecho = "if (obj case int x when x > 0) x";
+    const char *inicio = strstr(fonte, trecho);
+    const NoSintatico *no;
+    ResultadoLexico lexico;
+    ResultadoSintatico sintatico;
+    VERIFICAR(analisar_lexico((const unsigned char *)fonte, strlen(fonte), &lexico));
+    VERIFICAR(analisar_sintatico((const unsigned char *)fonte, strlen(fonte), &lexico, &sintatico));
+    VERIFICAR(sintatico.valido && inicio);
+    no = procurar_faixa(sintatico.raiz, NO_IF, (size_t)(inicio - fonte),
+                        (size_t)(inicio - fonte) + strlen(trecho));
+    VERIFICAR(no && no->quantidade_filhos == 4);
+    VERIFICAR(no->filhos[0]->tipo == NO_NOME && no->filhos[1]->tipo == NO_PADRAO);
+    VERIFICAR(no->filhos[2]->tipo == NO_OPERACAO && no->filhos[3]->tipo == NO_EXPRESSAO);
+    liberar_resultado_sintatico(&sintatico);
+    liberar_resultado_lexico(&lexico);
+}
+
+static void verificar_guarda_com_funcao(void) {
+    const char *fonte = "void f() { var x = switch (v) { _ when (a) => (b) => c }; }";
+    const char *trecho = "_ when (a) => (b) => c";
+    const char *inicio = strstr(fonte, trecho);
+    const NoSintatico *item;
+    ResultadoLexico lexico;
+    ResultadoSintatico sintatico;
+    VERIFICAR(analisar_lexico((const unsigned char *)fonte, strlen(fonte), &lexico));
+    VERIFICAR(analisar_sintatico((const unsigned char *)fonte, strlen(fonte), &lexico, &sintatico));
+    VERIFICAR(sintatico.valido && inicio);
+    item = procurar_faixa(sintatico.raiz, NO_CASE, (size_t)(inicio - fonte),
+                          (size_t)(inicio - fonte) + strlen(trecho));
+    VERIFICAR(item && item->quantidade_filhos == 3);
+    VERIFICAR(item->filhos[0]->tipo == NO_PADRAO);
+    VERIFICAR(item->filhos[1]->tipo == NO_FUNCAO);
+    VERIFICAR(item->filhos[2]->tipo == NO_NOME);
+    liberar_resultado_sintatico(&sintatico);
+    liberar_resultado_lexico(&lexico);
+}
+
+static void verificar_familia(const char *fonte, int valido, TipoNoSintatico categoria);
+
+static void verificar_guardas_aninhadas(void) {
+    char atual[4096] = "true", proximo[4096], fonte[4200];
+    int i;
+    for (i = 0; i < 20; ++i) {
+        int n = snprintf(proximo, sizeof(proximo), "switch (v) { _ when (%s) => x }", atual);
+        VERIFICAR(n >= 0 && (size_t)n < sizeof(proximo));
+        memcpy(atual, proximo, (size_t)n + 1);
+    }
+    VERIFICAR(snprintf(fonte, sizeof(fonte), "void f() { var x = %s; }", atual) > 0);
+    verificar_familia(fonte, 1, NO_SWITCH);
 }
 
 static void verificar_padrao_constante_negativo(void) {
@@ -455,6 +526,18 @@ static void verificar_unarios_incompletos(void) {
 }
 
 int main(void) {
+    verificar_texto_de_strings();
+    verificar_guardas_aninhadas();
+    verificar_guarda_com_funcao();
+    verificar_familia("void f() { var x = switch (v) { _ when (a) => b }; }", 1, NO_SWITCH);
+    verificar_familia("void f() { var x = switch (v) { _ when (a) => (b) => c }; }", 1, NO_SWITCH);
+    verificar_familia("void f() { var x = switch (v) { _ when (a) => '${x}' => c }; }", 1, NO_SWITCH);
+    verificar_familia("void f() { var x = switch (v) { _ when f((a) => a) => b }; }", 1, NO_SWITCH);
+    verificar_familia("void f() { var x = switch (v) { a when true => 1, _ => 0 }; }", 1, NO_SWITCH);
+    verificar_familia("void f() { var x = switch (v) { T when => 1 }; }", 1, NO_SWITCH);
+    verificar_guarda_em_colecao();
+    verificar_familia("void f() { var xs = [if (obj case int x when ) x]; print(1); }", 0, NO_CHAMADA);
+    verificar_familia("void f() { var xs = [if (obj case int x when x > 0) x]; }", 1, NO_COLECAO);
     verificar_familia("void f() { [>= a | b?] = value; print(1); }", 0, NO_CHAMADA);
     verificar_familia("void f() { [== 1 as T] = value; print(1); }", 0, NO_CHAMADA);
     verificar_familia("void f() { [<int>[a,...b] as T as U] = value; print(1); }", 0, NO_CHAMADA);

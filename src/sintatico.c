@@ -19,6 +19,9 @@ typedef struct {
     int sem_cascata;
     int super_unario;
     int contexto_async;
+    size_t seta_limite;
+    size_t *cache_guardas;
+    size_t **cache_guardas_compartilhado;
     jmp_buf falha_alocacao;
     NoSintatico **alocados;
     size_t quantidade_alocados, capacidade_alocados;
@@ -224,6 +227,7 @@ static int argumentos_tipo_em_seletor(Parser *p, int parametros);
 static NoSintatico *comando(Parser *p);
 static NoSintatico *declaracao(Parser *p, int membro);
 static NoSintatico *cabecalho_for(Parser *p, NoSintatico *no);
+static size_t limite_guarda_switch(Parser *p);
 
 static int fecha_parenteses_seguido_de_corpo(Parser *p) {
     size_t i;
@@ -236,7 +240,7 @@ static int fecha_parenteses_seguido_de_corpo(Parser *p) {
             if (--nivel == 0) {
                 if (i + 1 >= p->lexico->quantidade_tokens) return 0;
                 t = &p->lexico->tokens[i + 1];
-                return igual_token(p, t, "=>") || igual_token(p, t, "{") ||
+                return (igual_token(p, t, "=>") && i + 1 != p->seta_limite) || igual_token(p, t, "{") ||
                        igual_token(p, t, "async") || igual_token(p, t, "sync");
             }
         }
@@ -487,7 +491,10 @@ static NoSintatico *elemento_colecao(Parser *p) {
         consumir(p);
         exigir(p, "(", item);
         filho(p, item, expressao_embutida(p));
-        if (tomar(p, "case")) filho(p, item, padrao(p));
+        if (tomar(p, "case")) {
+            filho(p, item, padrao(p));
+            if (tomar(p, "when")) filho(p, item, expressao_embutida(p));
+        }
         exigir(p, ")", item);
         filho(p, item, elemento_colecao(p));
         if (tomar(p, "else")) filho(p, item, elemento_colecao(p));
@@ -562,18 +569,19 @@ static size_t linha_na_string(const Parser *p, const Token *t, size_t deslocamen
     return *linha;
 }
 
-static void fragmento_string(Parser *p, NoSintatico *no, const Token *t, int interpolar) {
-    size_t i, inicio_texto = 0, cursor_linha = 0, linha = t->linha;
+static void fragmento_string(Parser *p, NoSintatico *no, const Token *t,
+                             size_t inicio, size_t fim_texto, int interpolar) {
+    size_t i, inicio_texto = inicio, cursor_linha = 0, linha = t->linha;
     if (interpolar) {
-        for (i = 0; i + 1 < t->tamanho; ++i) {
+        for (i = inicio; i + 1 < fim_texto; ++i) {
             if (p->entrada[t->inicio + i] == '$' &&
-                !cifrao_escapado(p->entrada, t->inicio, t->inicio + i) &&
+                !cifrao_escapado(p->entrada, t->inicio + inicio, t->inicio + i) &&
                 ((p->entrada[t->inicio + i + 1] >= 'A' && p->entrada[t->inicio + i + 1] <= 'Z') ||
                  (p->entrada[t->inicio + i + 1] >= 'a' && p->entrada[t->inicio + i + 1] <= 'z') ||
                  p->entrada[t->inicio + i + 1] == '_')) {
                 size_t j = i + 2;
                 NoSintatico *inter;
-                while (j < t->tamanho &&
+                while (j < fim_texto &&
                        ((p->entrada[t->inicio + j] >= 'A' && p->entrada[t->inicio + j] <= 'Z') ||
                         (p->entrada[t->inicio + j] >= 'a' && p->entrada[t->inicio + j] <= 'z') ||
                         (p->entrada[t->inicio + j] >= '0' && p->entrada[t->inicio + j] <= '9') ||
@@ -590,9 +598,9 @@ static void fragmento_string(Parser *p, NoSintatico *no, const Token *t, int int
             }
         }
     }
-    if (inicio_texto < t->tamanho)
+    if (inicio_texto < fim_texto)
         filho(p, no, fatia(p, NO_LITERAL, t->inicio + inicio_texto,
-                           t->inicio + t->tamanho, linha_na_string(p, t, inicio_texto, &cursor_linha, &linha)));
+                           t->inicio + fim_texto, linha_na_string(p, t, inicio_texto, &cursor_linha, &linha)));
 }
 
 static NoSintatico *segmento_string(Parser *p) {
@@ -604,7 +612,7 @@ static NoSintatico *segmento_string(Parser *p) {
             if (strcmp(atual(p)->tipo, "STRING_INTERPOLADA_TEXTO") == 0) {
                 const Token *texto = atual(p);
                 consumir(p);
-                fragmento_string(p, no, texto, 1);
+                fragmento_string(p, no, texto, 0, texto->tamanho, 1);
             } else if (strcmp(atual(p)->tipo, "INTERPOLACAO_INICIO") == 0) {
                 NoSintatico *inter = novo(p, NO_INTERPOLACAO);
                 consumir(p);
@@ -623,9 +631,16 @@ static NoSintatico *segmento_string(Parser *p) {
         else exigir(p, "fechamento de string", no);
     } else {
         const Token *t = atual(p);
+        size_t prefixo = t->tamanho && (p->entrada[t->inicio] == 'r' ||
+                                       p->entrada[t->inicio] == 'R') ? 1 : 0;
+        size_t aspas = 1;
+        if (t->tamanho >= prefixo + 6 &&
+            p->entrada[t->inicio + prefixo] == p->entrada[t->inicio + prefixo + 1] &&
+            p->entrada[t->inicio + prefixo] == p->entrada[t->inicio + prefixo + 2])
+            aspas = 3;
         consumir(p);
-        fragmento_string(p, no, t, t->tamanho && p->entrada[t->inicio] != 'r' &&
-                                  p->entrada[t->inicio] != 'R');
+        if (t->tamanho >= prefixo + 2 * aspas)
+            fragmento_string(p, no, t, prefixo + aspas, t->tamanho - aspas, !prefixo);
     }
     encerrar(p, no);
     --p->profundidade;
@@ -848,7 +863,12 @@ static NoSintatico *primaria(Parser *p) {
             size_t antes = p->posicao;
             NoSintatico *item = novo(p, NO_CASE);
             filho(p, item, padrao(p));
-            if (tomar(p, "when")) filho(p, item, expressao(p, 1));
+            if (tomar(p, "when")) {
+                size_t limite_anterior = p->seta_limite;
+                p->seta_limite = limite_guarda_switch(p);
+                filho(p, item, expressao(p, 1));
+                p->seta_limite = limite_anterior;
+            }
             exigir(p, "=>", item);
             filho(p, item, expressao(p, 1));
             encerrar(p, item);
@@ -906,6 +926,76 @@ static void liberar_sonda(Parser *sonda, ResultadoSintatico *resultado) {
     free(resultado->erros);
     free(resultado);
     free(sonda);
+}
+
+static int sondar_guarda(Parser *p, size_t limite, int *profundidade_excedida) {
+    Parser *sonda = malloc(sizeof(*sonda));
+    ResultadoSintatico *resultado = calloc(1, sizeof(*resultado));
+    int falhou, valido;
+    size_t i;
+    if (!sonda || !resultado) {
+        free(sonda);
+        free(resultado);
+        longjmp(p->falha_alocacao, 1);
+    }
+    *sonda = *p;
+    sonda->resultado = resultado;
+    sonda->alocados = NULL;
+    sonda->quantidade_alocados = sonda->capacidade_alocados = 0;
+    sonda->seta_limite = limite;
+    falhou = setjmp(sonda->falha_alocacao);
+    if (!falhou) expressao(sonda, 1);
+    valido = !falhou && !resultado->quantidade_erros &&
+             sonda->posicao == limite && aceita(sonda, "=>");
+    for (i = 0; i < resultado->quantidade_erros; ++i)
+        if (strcmp(resultado->erros[i].mensagem, "Limite de aninhamento excedido") == 0)
+            *profundidade_excedida = 1;
+    liberar_sonda(sonda, resultado);
+    if (falhou) longjmp(p->falha_alocacao, 1);
+    return valido;
+}
+
+static size_t limite_guarda_switch(Parser *p) {
+    size_t i, limite = 0;
+    size_t indice;
+    int profundidade_excedida = 0;
+    unsigned parenteses = 0, colchetes = 0, chaves = 0;
+    if (!*p->cache_guardas_compartilhado) {
+        size_t quantidade = p->lexico->quantidade_tokens;
+        if (quantidade > (size_t)-1 / 8 / sizeof(size_t))
+            longjmp(p->falha_alocacao, 1);
+        *p->cache_guardas_compartilhado = calloc(quantidade * 8, sizeof(size_t));
+        if (!*p->cache_guardas_compartilhado) longjmp(p->falha_alocacao, 1);
+    }
+    indice = p->posicao * 8 + (p->contexto_async ? 4 : 0) + (p->sem_cascata ? 2 : 0);
+    if ((*p->cache_guardas_compartilhado)[indice] &&
+        (*p->cache_guardas_compartilhado)[indice + 1] == p->profundidade + 1)
+        return (*p->cache_guardas_compartilhado)[indice] - 1;
+    for (i = p->posicao; i < p->lexico->quantidade_tokens; ++i) {
+        const Token *t = &p->lexico->tokens[i];
+        if (strcmp(t->tipo, "INTERPOLACAO_INICIO") == 0) { ++chaves; continue; }
+        if (strcmp(t->tipo, "INTERPOLACAO_FIM") == 0) {
+            if (chaves) --chaves;
+            continue;
+        }
+        if (!parenteses && !colchetes && !chaves) {
+            if (igual_token(p, t, ",") || igual_token(p, t, "}") ||
+                igual_token(p, t, ";") || strcmp(t->tipo, "EOF") == 0) break;
+            if (igual_token(p, t, "=>") &&
+                sondar_guarda(p, i, &profundidade_excedida)) limite = i;
+        }
+        if (igual_token(p, t, "(")) ++parenteses;
+        else if (igual_token(p, t, ")") && parenteses) --parenteses;
+        else if (igual_token(p, t, "[")) ++colchetes;
+        else if (igual_token(p, t, "]") && colchetes) --colchetes;
+        else if (igual_token(p, t, "{")) ++chaves;
+        else if (igual_token(p, t, "}") && chaves) --chaves;
+    }
+    if (!profundidade_excedida) {
+        (*p->cache_guardas_compartilhado)[indice] = limite + 1;
+        (*p->cache_guardas_compartilhado)[indice + 1] = p->profundidade + 1;
+    }
+    return limite;
 }
 
 /* Verifica a producao sem alterar a posicao, os diagnosticos ou a AST reais. */
@@ -1327,6 +1417,14 @@ static int inicia_padrao_objeto(Parser *p, size_t *abertura) {
     return 0;
 }
 
+static int nome_seguido_de_guarda(Parser *p) {
+    Parser q = *p;
+    if (!nome(p) || !proximo(p, "when")) return 0;
+    consumir(&q);
+    consumir(&q);
+    return inicia_unario(&q) || aceita(&q, "throw");
+}
+
 static NoSintatico *padrao_primario(Parser *p, int permitir_sufixo) {
     NoSintatico *no = novo(p, NO_PADRAO);
     int relacional = 0;
@@ -1374,7 +1472,8 @@ static NoSintatico *padrao_primario(Parser *p, int permitir_sufixo) {
         relacional = 1;
         consumir(p);
         filho(p, no, expressao(p, 9));
-    } else if (possivel_tipo(p) || inicia_padrao_objeto(p, NULL)) {
+    } else if ((!nome_seguido_de_guarda(p) && possivel_tipo(p)) ||
+               inicia_padrao_objeto(p, NULL)) {
         filho(p, no, tipo(p));
         if (tomar(p, "(")) {
             while (!fim(p) && !aceita(p, ")")) {
@@ -2249,6 +2348,7 @@ int analisar_sintatico(const unsigned char *entrada, size_t tamanho,
     p->tamanho = tamanho;
     p->lexico = lexico;
     p->resultado = resultado;
+    p->cache_guardas_compartilhado = &p->cache_guardas;
     if (setjmp(p->falha_alocacao)) {
         for (i = 0; i < p->quantidade_alocados; ++i) {
             if (p->alocados[i]) {
@@ -2257,6 +2357,7 @@ int analisar_sintatico(const unsigned char *entrada, size_t tamanho,
             }
         }
         free(p->alocados);
+        free(p->cache_guardas);
         free(resultado->erros);
         memset(resultado, 0, sizeof(*resultado));
         free(p);
@@ -2305,6 +2406,7 @@ int analisar_sintatico(const unsigned char *entrada, size_t tamanho,
         if (p->posicao == antes && !fim(p)) consumir(p);
     }
     free(p->alocados);
+    free(p->cache_guardas);
     free(p);
     return 1;
 }

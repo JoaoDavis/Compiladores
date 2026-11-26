@@ -41,6 +41,14 @@ patterns = ['a', '_', '1', '-1', 'null', 'true', "'x'", '#foo', 'A.b',
             '(a,b)', '(:a)', 'Point(x:a)', 'p.Point<int>(:a)']
 expressions += ['[' + pattern + suffix + '] = value' for pattern in patterns
                 for suffix in ['', '?', '!', ' as T', ' && b', ' || b', ' as T as U']]
+guards = ['a', 'int x', '[var x]', '>= 1', '_']
+guard_suffixes = ['', ' when true', ' when x > 0', ' when ', ' when a && b']
+expressions += ['[if (value case ' + pattern + guard + ') x]' for pattern in guards for guard in guard_suffixes]
+expressions += ['switch (value) { ' + pattern + guard + ' => x, _ => y }'
+                for pattern in guards for guard in guard_suffixes]
+expressions += ['switch (v) { _ when ' + guard + ' => result }' for guard in
+                ['(a)', '(a) => (b)', 'f((a) => a)', 'a + (b)', '(a) && (b)',
+                 'switch (v) { _ => true }', '[1, 2].isEmpty', "(a) => '${x}'", '']]
 data = '\n'.join(expressions) + '\n'
 reference = subprocess.run(['java', '-cp', 'build/antlr-dart;build/antlr-4.9.3-complete.jar', 'ProbeLote'],
                            input=data, capture_output=True, text=True, encoding='utf-8', errors='replace', check=True)
