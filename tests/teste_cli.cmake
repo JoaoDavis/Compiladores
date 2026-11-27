@@ -190,16 +190,29 @@ if(NOT status EQUAL 0 OR NOT saida MATCHES "Resultado: sintaxe valida")
     message(FATAL_ERROR "CLI rejeitou registro constante ou strings adjacentes: ${saida}")
 endif()
 
-file(WRITE "${entrada}" "typedef F = int Function(String x, {required int count}); typedef R = (int x, {String name});")
+file(WRITE "${entrada}" [=[
+typedef F = int Function(String x, {required int count});
+typedef R = (@A int x, {String name});
+typedef pkg.Result<List<Box<T>>>? Legacy<T>(T x);
+Map<List<Box<int>>>? make<T>(T x, [F? f]) => x >>> 2 >> 1;
+]=])
 execute_process(COMMAND "${PROGRAMA}" "${entrada}" RESULT_VARIABLE status OUTPUT_VARIABLE saida)
 if(NOT status EQUAL 0 OR NOT saida MATCHES "Resultado: sintaxe valida")
     message(FATAL_ERROR "CLI rejeitou tipos de funcao e registro: ${saida}")
 endif()
 
-file(WRITE "${entrada}" "typedef F = int Function({required int}); void ok() {}")
+file(WRITE "${entrada}" [=[
+typedef F = int Function({required int});
+typedef R = ({});
+Map<List<Box<int>>>? ok() => a >>> b;
+]=])
 execute_process(COMMAND "${PROGRAMA}" "${entrada}" RESULT_VARIABLE status OUTPUT_VARIABLE saida)
-if(NOT status EQUAL 0 OR NOT saida MATCHES "Resultado: sintaxe invalida")
-    message(FATAL_ERROR "CLI aceitou parametro nomeado sem nome: ${saida}")
+string(REGEX MATCH "${padrao_diagnosticos}" diagnosticos "${saida}")
+if(NOT status EQUAL 0 OR NOT saida MATCHES "Resultado: sintaxe invalida"
+   OR NOT diagnosticos MATCHES "\n1 *\\|[^\n]*nome"
+   OR NOT diagnosticos MATCHES "\n2 *\\|[^\n]*Grupo de tipos vazio"
+   OR diagnosticos MATCHES "\n3 *\\|")
+    message(FATAL_ERROR "CLI nao recuperou tipos invalidos: ${saida}")
 endif()
 
 set(operadores "*" "/" "~/" "%" "+" "-" "<<" ">>" ">>>"

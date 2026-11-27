@@ -118,22 +118,64 @@ static const NoSintatico *procurar_faixa(const NoSintatico *no,
 }
 
 static void verificar_faixas_tipos_declarados(void) {
-    const char *fonte = "typedef F = int Function(String x, {required int count}); typedef R = (int x, {String name});";
-    const char *tipos[] = {"int Function(String x, {required int count})", "(int x, {String name})"};
+    const char *fonte =
+        "typedef F = int Function(String x, {required int count});\n"
+        "typedef R = (@A int x, {String name});\n"
+        "Map<List<Box<T>>>? make<T>(T input, [F? callback]) { return input; }";
+    const struct {
+        TipoNoSintatico categoria;
+        const char *trecho;
+        size_t linha;
+    } casos[] = {
+        {NO_TIPO, "int Function(String x, {required int count})", 1},
+        {NO_PARAMETRO, "(String x, {required int count})", 1},
+        {NO_PARAMETRO, "required int count", 1},
+        {NO_TIPO, "(@A int x, {String name})", 2},
+        {NO_PARAMETRO, "@A int x", 2},
+        {NO_PARAMETRO, "String name", 2},
+        {NO_TIPO, "Map<List<Box<T>>>?", 3},
+        {NO_TIPO, "List<Box<T>>", 3},
+        {NO_TIPO, "Box<T>", 3},
+        {NO_PARAMETRO, "(T input, [F? callback])", 3},
+        {NO_PARAMETRO, "F? callback", 3},
+        {NO_BLOCO, "{ return input; }", 3}
+    };
     ResultadoLexico lexico;
     ResultadoSintatico sintatico;
     size_t i;
     VERIFICAR(analisar_lexico((const unsigned char *)fonte, strlen(fonte), &lexico));
     VERIFICAR(analisar_sintatico((const unsigned char *)fonte, strlen(fonte), &lexico, &sintatico));
-    VERIFICAR(sintatico.valido);
-    for (i = 0; i < sizeof(tipos) / sizeof(tipos[0]); ++i) {
-        const char *inicio = strstr(fonte, tipos[i]);
-        const NoSintatico *no;
-        VERIFICAR(inicio);
-        no = procurar_faixa(sintatico.raiz, NO_TIPO, (size_t)(inicio - fonte),
-                            (size_t)(inicio - fonte) + strlen(tipos[i]));
-        VERIFICAR(no && no->quantidade_filhos >= 2 && !no->recuperado);
+    VERIFICAR(sintatico.valido && sintatico.raiz->quantidade_filhos == 3);
+    for (i = 0; i < sizeof(casos) / sizeof(casos[0]); ++i) {
+        size_t inicio = (size_t)(strstr(fonte, casos[i].trecho) - fonte);
+        const NoSintatico *declaracao = sintatico.raiz->filhos[casos[i].linha - 1];
+        const NoSintatico *no = procurar_faixa(declaracao, casos[i].categoria, inicio,
+                                             inicio + strlen(casos[i].trecho));
+        VERIFICAR(no && no->linha == casos[i].linha && !no->recuperado);
     }
+    liberar_resultado_sintatico(&sintatico);
+    liberar_resultado_lexico(&lexico);
+}
+
+static void verificar_recuperacao_tipos_declarados(void) {
+    const char *fonte = "typedef F = int Function({required int});\n"
+                        "typedef R = ({});\n"
+                        "void ok() { var x = a >>> b; }";
+    ResultadoLexico lexico;
+    ResultadoSintatico sintatico;
+    size_t i, inicio = (size_t)(strstr(fonte, "void ok") - fonte);
+    const NoSintatico *funcao;
+    VERIFICAR(analisar_lexico((const unsigned char *)fonte, strlen(fonte), &lexico));
+    VERIFICAR(analisar_sintatico((const unsigned char *)fonte, strlen(fonte), &lexico, &sintatico));
+    VERIFICAR(!sintatico.valido && sintatico.raiz->recuperado);
+    VERIFICAR(sintatico.quantidade_erros == 2 && sintatico.raiz->quantidade_filhos == 3);
+    for (i = 0; i < 2; ++i) {
+        VERIFICAR(sintatico.erros[i].linha == i + 1);
+        VERIFICAR(sintatico.raiz->filhos[i]->tipo == NO_TYPEDEF);
+        VERIFICAR(sintatico.raiz->filhos[i]->recuperado);
+    }
+    funcao = procurar_faixa(sintatico.raiz, NO_FUNCAO, inicio, strlen(fonte));
+    VERIFICAR(funcao && funcao->linha == 3 && !funcao->recuperado);
     liberar_resultado_sintatico(&sintatico);
     liberar_resultado_lexico(&lexico);
 }
@@ -247,22 +289,23 @@ static void verificar_linha_interpolacao_multilinha(void) {
 }
 
 static void verificar_genericos_e_deslocamento(void) {
-    const char *fonte = "void f() { Map<String, List<int>> x = {}; var y = a >> b; }";
-    const char *tipo_texto = strstr(fonte, "Map<String, List<int>>");
-    const char *expressao_texto = strstr(fonte, "a >> b");
-    const NoSintatico *tipo_no, *operacao;
+    const char *fonte = "void f() { Map<String, List<Box<int>>> x = {}; "
+                        "var y = a >> b; var z = a >>> b; }";
+    const char *expressoes[] = {"a >> b", "a >>> b"};
     ResultadoLexico lexico;
     ResultadoSintatico sintatico;
+    size_t i;
     VERIFICAR(analisar_lexico((const unsigned char *)fonte, strlen(fonte), &lexico));
     VERIFICAR(analisar_sintatico((const unsigned char *)fonte, strlen(fonte), &lexico, &sintatico));
     VERIFICAR(sintatico.valido);
-    tipo_no = procurar_faixa(sintatico.raiz, NO_TIPO, (size_t)(tipo_texto - fonte),
-                             (size_t)(tipo_texto - fonte) + strlen("Map<String, List<int>>"));
-    operacao = procurar_faixa(sintatico.raiz, NO_OPERACAO, (size_t)(expressao_texto - fonte),
-                              (size_t)(expressao_texto - fonte) + strlen("a >> b"));
-    VERIFICAR(tipo_no && operacao && operacao->quantidade_filhos == 2);
-    VERIFICAR(operacao->operador_inicio == (size_t)(strstr(expressao_texto, ">>") - fonte));
-    VERIFICAR(operacao->operador_fim == operacao->operador_inicio + 2);
+    for (i = 0; i < sizeof(expressoes) / sizeof(expressoes[0]); ++i) {
+        size_t inicio = (size_t)(strstr(fonte, expressoes[i]) - fonte);
+        const NoSintatico *operacao = procurar_faixa(sintatico.raiz, NO_OPERACAO, inicio,
+                                                    inicio + strlen(expressoes[i]));
+        VERIFICAR(operacao && operacao->quantidade_filhos == 2);
+        VERIFICAR(operacao->operador_inicio == inicio + 2);
+        VERIFICAR(operacao->operador_fim == inicio + strlen(expressoes[i]) - 2);
+    }
     liberar_resultado_sintatico(&sintatico);
     liberar_resultado_lexico(&lexico);
 }
@@ -1220,6 +1263,29 @@ int main(void) {
     verificar_familia("void f() { var x = const <int>(1,); print(1); }", 0, NO_CHAMADA);
     verificar_familia("void f() { var x = const (a,); var y = const (name: a); }", 1, NO_REGISTRO);
     verificar_faixas_tipos_declarados();
+    verificar_recuperacao_tipos_declarados();
+    verificar_familia("typedef pkg.Result<List<Box<T>>>? Legacy<T>(T x);", 1, NO_TYPEDEF);
+    verificar_familia("typedef int Function(String x);", 1, NO_TYPEDEF);
+    verificar_familia("int Function(String x) => x;", 1, NO_FUNCAO);
+    verificar_familia("void outer() { T local<T extends (int, int)>(T x) => x; }", 1, NO_FUNCAO);
+    verificar_familia("void outer() { @A(1) void f() {} @B pkg.T value; }", 1, NO_VARIAVEL);
+    verificar_familia("get item => x; set item(T x) {}", 1, NO_FUNCAO);
+    verificar_familia("p.T Function(String x) => x;", 1, NO_FUNCAO);
+    verificar_familia("pkg.T get item => x;", 1, NO_FUNCAO);
+    verificar_familia("typedef F = void Function({int Function() Function});", 1, NO_TYPEDEF);
+    verificar_familia("var int x; void ok() {}", 0, NO_FUNCAO);
+    verificar_familia("value; void ok() {}", 0, NO_FUNCAO);
+    verificar_familia("void f() = target; void ok() {}", 0, NO_FUNCAO);
+    verificar_familia("external int f() {} void ok() {}", 0, NO_FUNCAO);
+    verificar_familia("typedef F = void Function(\nvoid ok() {}", 0, NO_FUNCAO);
+    verificar_familia("typedef Missing; void ok() {}", 0, NO_FUNCAO);
+    verificar_familia("void outer() { (int, String) pair() => value; }", 1, NO_FUNCAO);
+    verificar_familia("void outer() { pkg.T? value; }", 1, NO_VARIAVEL);
+    verificar_familia("final List<T> Function()? value = other;", 1, NO_VARIAVEL);
+    verificar_familia("typedef R = (@A int, {@B String name});", 1, NO_TYPEDEF);
+    verificar_familia("typedef R = ({int x}, String); void ok() {}", 0, NO_FUNCAO);
+    verificar_familia("typedef R = ({}); void ok() {}", 0, NO_FUNCAO);
+
     verificar_matriz_precedencia();
     verificar_condicional_com_atribuicao();
     verificar_operadores_binarios();

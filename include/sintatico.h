@@ -58,7 +58,11 @@ typedef struct NoSintatico {
    nomeado e outro NO_PARAMETRO dentro dessa lista, com o nome e o valor como
    filhos, nessa ordem; argumentos posicionais sao filhos diretos da lista.
    Em NO_REGISTRO, um campo nomeado e um NO_EXPRESSAO com nome e valor como
-   filhos; campos posicionais sao filhos diretos do registro. */
+   filhos; campos posicionais sao filhos diretos do registro.
+   Em NO_TIPO, campos de registro e parametros de tipos de funcao sao
+   NO_PARAMETRO, com anotacoes, tipo e nome (quando presente) como filhos.
+   A lista de uma cauda Function e os grupos delimitados por [] ou {}
+   tambem sao NO_PARAMETRO, com a faixa incluindo os delimitadores. */
 
 typedef struct {
     size_t inicio, tamanho, linha;
