@@ -267,6 +267,7 @@ static int sondar_parametros_inicializador(Parser *p);
 static int argumentos_tipo_em_seletor(Parser *p, int exige_chamada);
 static int argumentos_tipo_em_padrao(Parser *p);
 static NoSintatico *comando(Parser *p);
+static NoSintatico *bloco(Parser *p);
 typedef enum {
     UNIDADE_BIBLIOTECA, UNIDADE_PARTE, UNIDADE_IMPORTACAO_EXPORTACAO,
     UNIDADE_DIRETIVA_PARTE, UNIDADE_DECLARACAO
@@ -903,7 +904,7 @@ static void ler_corpo_funcao(Parser *p, NoSintatico *no, int anonima) {
         consumir(p);
         filho(p, no, expressao(p, 1));
         if (!anonima) exigir(p, ";", no);
-    } else if (aceita(p, "{")) filho(p, no, comando(p));
+    } else if (aceita(p, "{")) filho(p, no, bloco(p));
     else if (modificada || anonima) {
         exigir(p, modificada ? "corpo de funcao modificada" : "corpo de funcao", no);
         if (!anonima) tomar(p, ";");
@@ -3480,8 +3481,26 @@ static void comandos_ate_fecho(Parser *p, NoSintatico *no, int em_caso) {
     }
 }
 
+static NoSintatico *bloco(Parser *p) {
+    unsigned condicionais = p->condicionais_sem_dois_pontos;
+    int sem_cascata = p->sem_cascata;
+    NoSintatico *no;
+    if (!entrar(p)) return folha(p, NO_RECUPERADO);
+    no = novo(p, NO_BLOCO);
+    consumir(p);
+    p->condicionais_sem_dois_pontos = 0;
+    p->sem_cascata = 0;
+    comandos_ate_fecho(p, no, 0);
+    exigir(p, "}", no);
+    p->condicionais_sem_dois_pontos = condicionais;
+    p->sem_cascata = sem_cascata;
+    encerrar(p, no);
+    --p->profundidade;
+    return no;
+}
+
 static void bloco_de_excecao(Parser *p, NoSintatico *no) {
-    if (aceita(p, "{")) filho(p, no, comando(p));
+    if (aceita(p, "{")) filho(p, no, bloco(p));
     else exigir(p, "{", no);
 }
 
@@ -3510,28 +3529,13 @@ static NoSintatico *comando(Parser *p) {
         encerrar(p, no);
         return no;
     }
+    if (aceita(p, "{") && !padrao_seguido_atribuicao(p)) return bloco(p);
     if (!entrar(p)) return folha(p, NO_RECUPERADO);
     if (nome(p) && proximo(p, ":")) {
         no = novo(p, NO_COMANDO);
         filho(p, no, folha(p, NO_NOME));
         consumir(p);
         filho(p, no, comando(p));
-    } else if (tomar(p, "{")) {
-        unsigned condicionais = p->condicionais_sem_dois_pontos;
-        int sem_cascata = p->sem_cascata;
-        p->condicionais_sem_dois_pontos = 0;
-        p->sem_cascata = 0;
-        no = novo(p, NO_BLOCO);
-        /* O intervalo do bloco inclui a chave de abertura. */
-        if (p->posicao) {
-            const Token *t = &p->lexico->tokens[p->posicao - 1];
-            no->inicio = t->inicio;
-            no->linha = t->linha;
-        }
-        comandos_ate_fecho(p, no, 0);
-        exigir(p, "}", no);
-        p->condicionais_sem_dois_pontos = condicionais;
-        p->sem_cascata = sem_cascata;
     } else if (tomar(p, "if")) {
         no = novo(p, NO_IF);
         exigir(p, "(", no);

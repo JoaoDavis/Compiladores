@@ -668,6 +668,40 @@ static void verificar_familia(const char *fonte, int valido,
     liberar_resultado_lexico(&lexico);
 }
 
+static void verificar_atribuicao_padrao_mapa(void) {
+    const char *fonte = "void f() { {1: x, ...} = dados; {} = ; { x(); } return; }";
+    const char *padrao = "{1: x, ...}";
+    const char *atribuicao = "{1: x, ...} = dados";
+    const char *erro = strstr(fonte, "{} = ;");
+    const NoSintatico *no;
+    ResultadoLexico lexico;
+    ResultadoSintatico sintatico;
+    size_t inicio = (size_t)(strstr(fonte, padrao) - fonte);
+
+    VERIFICAR(analisar_lexico((const unsigned char *)fonte, strlen(fonte), &lexico));
+    VERIFICAR(analisar_sintatico((const unsigned char *)fonte, strlen(fonte),
+                                &lexico, &sintatico));
+    VERIFICAR(!sintatico.valido && sintatico.quantidade_erros == 1);
+    no = procurar_faixa(sintatico.raiz, NO_ATRIBUICAO, inicio,
+                        inicio + strlen(atribuicao));
+    VERIFICAR(no && !no->recuperado && no->quantidade_filhos == 2);
+    VERIFICAR(no->filhos[0]->tipo == NO_PADRAO && no->filhos[0]->inicio == inicio);
+    VERIFICAR(no->filhos[0]->fim == inicio + strlen(padrao));
+    VERIFICAR(no->operador_inicio == inicio + strlen(padrao) + 1);
+    no = procurar_faixa(sintatico.raiz, NO_ATRIBUICAO, (size_t)(erro - fonte),
+                        (size_t)(erro - fonte) + strlen("{} = "));
+    VERIFICAR(no && no->recuperado && no->quantidade_filhos == 2);
+    VERIFICAR(no->filhos[1]->tipo == NO_RECUPERADO);
+    inicio = (size_t)(strstr(fonte, "{ x(); }") - fonte);
+    no = procurar_faixa(sintatico.raiz, NO_BLOCO, inicio, inicio + strlen("{ x(); }"));
+    VERIFICAR(no && !no->recuperado && contem_tipo(no, NO_CHAMADA));
+    inicio = (size_t)(strstr(fonte, "return;") - fonte);
+    no = procurar_faixa(sintatico.raiz, NO_RETORNO, inicio, inicio + strlen("return;"));
+    VERIFICAR(no && !no->recuperado);
+    liberar_resultado_sintatico(&sintatico);
+    liberar_resultado_lexico(&lexico);
+}
+
 static void verificar_membros_estruturados(void) {
     const char *fonte =
         "extension type Id.new(@A int value) {"
@@ -1556,7 +1590,7 @@ static void verificar_contextos_de_padroes(void) {
     verificar_familia("void f() { for (final Function() when in v) {} }", 1, NO_FOR);
     verificar_familia("void f() { [x]! = value; }", 0, NO_COMANDO);
     verificar_familia("void f() { ({0: x} = value); }", 1, NO_ATRIBUICAO);
-    verificar_familia("void f() { {0: x} = value; }", 0, NO_BLOCO);
+    verificar_familia("void f() { {0: x} = value; }", 1, NO_ATRIBUICAO);
     verificar_familia("void f() { var x = switch (v) { p.Function(:x) => x }; }",
                       1, NO_PADRAO);
     verificar_familia("void f() { var x = switch (v) {"
@@ -2310,6 +2344,7 @@ int main(int argc, char **argv) {
     verificar_familia("void main() { loop: while (ok) break loop; }",
                      1, NO_WHILE);
     verificar_familia("void main() { [a, b] = pair; }", 1, NO_PADRAO);
+    verificar_atribuicao_padrao_mapa();
     verificar_familia("void main() { var x = f<Map<String, int>>(1); }",
                      1, NO_CHAMADA);
     verificar_familia("void main() { var f = identity<int>; var c = C.new; }",

@@ -78,6 +78,13 @@ verificar_par(prefixo_for_in
 verificar_par(literal_simbolo
     [=[var a = #void; var b = #foo.bar; var c = #[]=;]=]
     [=[var x = #foo.;]=] "NO_LITERAL")
+verificar_par(atribuicao_padrao_mapa
+    [=[void f() { {1: x, ...} = dados; {} = dados; { x(); } return; }]=]
+    [=[void f() {} = dados;]=]
+    "NO_ATRIBUICAO" "NO_PADRAO" "NO_CHAMADA" "NO_RETORNO")
+file(WRITE "${entrada}" [=[void f() { {1: x} = ; return; }]=])
+verificar_unidade(recuperacao_padrao_mapa "${entrada}" invalida
+    "NO_ATRIBUICAO [^\r\n]+ recuperado" "NO_RETORNO")
 verificar_par(parte [=[@tag part of 'a.dart'; export 'b.dart';]=]
     [=[part 'a.dart'; @part import 'b.dart';]=] "NO_ANOTACAO")
 verificar_par(augmentacao [=[augment library 'a.dart'; import augment 'b.dart';]=]
