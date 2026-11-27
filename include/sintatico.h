@@ -59,6 +59,9 @@ typedef struct NoSintatico {
    filhos, nessa ordem; argumentos posicionais sao filhos diretos da lista.
    Em NO_REGISTRO, um campo nomeado e um NO_EXPRESSAO com nome e valor como
    filhos; campos posicionais sao filhos diretos do registro.
+   Em NO_COLECAO, elementos simples, entradas de mapa e expansoes sao
+   NO_EXPRESSAO. Entradas tem chave e valor nessa ordem. A faixa do operador
+   identifica ':', '...', '...?' ou o '?' de um elemento sem chave.
    Em NO_TIPO, campos de registro e parametros de tipos de funcao sao
    NO_PARAMETRO, com anotacoes, tipo e nome (quando presente) como filhos.
    A lista de uma cauda Function e os grupos delimitados por [] ou {}

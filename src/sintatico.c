@@ -650,12 +650,18 @@ static NoSintatico *elemento_colecao(Parser *p) {
     } else {
         item = novo(p, NO_EXPRESSAO);
         if (aceita(p, "...") || aceita(p, "...?")) {
+            marcar_operador(p, item);
             consumir(p);
             filho(p, item, expressao_embutida(p));
         } else {
-            tomar(p, "?");
+            if (aceita(p, "?")) {
+                marcar_operador(p, item);
+                consumir(p);
+            }
             filho(p, item, expressao_embutida(p));
-            if (tomar(p, ":")) {
+            if (aceita(p, ":")) {
+                marcar_operador(p, item);
+                consumir(p);
                 tomar(p, "?");
                 filho(p, item, expressao_embutida(p));
             }
@@ -759,8 +765,21 @@ static NoSintatico *segmento_string(Parser *p) {
                 NoSintatico *inter = novo(p, NO_INTERPOLACAO);
                 consumir(p);
                 filho(p, inter, expressao_embutida(p));
+                if (strcmp(atual(p)->tipo, "INTERPOLACAO_FIM") != 0) {
+                    size_t nivel = 0;
+                    erro(p, "}", "Fim da interpolacao esperado");
+                    inter->recuperado = 1;
+                    while (!fim(p)) {
+                        const char *tipo = atual(p)->tipo;
+                        if (strcmp(tipo, "INTERPOLACAO_INICIO") == 0) ++nivel;
+                        if (strcmp(tipo, "INTERPOLACAO_FIM") == 0) {
+                            if (!nivel) break;
+                            --nivel;
+                        }
+                        consumir(p);
+                    }
+                }
                 if (strcmp(atual(p)->tipo, "INTERPOLACAO_FIM") == 0) consumir(p);
-                else exigir(p, "}", inter);
                 encerrar(p, inter);
                 filho(p, no, inter);
             } else {
@@ -771,6 +790,9 @@ static NoSintatico *segmento_string(Parser *p) {
         }
         if (strcmp(atual(p)->tipo, "STRING_INTERPOLADA_FECHAMENTO") == 0) consumir(p);
         else exigir(p, "fechamento de string", no);
+    } else if (strcmp(atual(p)->tipo, "STRING_INCOMPLETA") == 0) {
+        consumir(p);
+        no->recuperado = 1;
     } else {
         const Token *t = atual(p);
         size_t prefixo = t->tamanho && (p->entrada[t->inicio] == 'r' ||

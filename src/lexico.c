@@ -129,10 +129,9 @@ static int escape(Scanner *a, int multi) {
 
 static void elemento(Scanner *a);
 static int utf8(Scanner *a);
-static int expressao(Scanner *a, int multi) {
+static int expressao(Scanner *a) {
     size_t profundidade = 0;
     while (a->p < a->n && !a->falhou) {
-        if (!multi && (atual(a) == '\r' || atual(a) == '\n')) return 0;
         if (atual(a) == '}' && profundidade == 0) return 1;
         if (atual(a) == '{') { size_t i=a->p,l=a->linha; avancar(a); token(a,"DELIMITADOR",i,l); ++profundidade; continue; }
         if (atual(a) == '}' && profundidade) { size_t i=a->p,l=a->linha; avancar(a); token(a,"DELIMITADOR",i,l); --profundidade; continue; }
@@ -142,6 +141,8 @@ static int expressao(Scanner *a, int multi) {
 }
 static void string(Scanner *a, int bruta) {
     size_t ini=a->p, linha=a->linha, texto, texto_linha;
+    size_t primeiro_token=a->r->quantidade_tokens, primeiro_erro=a->r->quantidade_erros;
+    size_t erro_inicio=ini, erro_linha=linha;
     int aspas, multi, interpolada=0, defeito=0;
     const char *tipo;
     if (bruta) avancar(a);
@@ -168,12 +169,22 @@ static void string(Scanner *a, int bruta) {
             if (!interpolada) { size_t salvo=a->p; a->p=texto; token(a,"STRING_INTERPOLADA_ABERTURA",ini,linha); a->p=salvo; interpolada=1; }
             if (marca>texto) token(a,"STRING_INTERPOLADA_TEXTO",texto,texto_linha);
             avancar(a); avancar(a); token(a,"INTERPOLACAO_INICIO",marca,ml);
-            if (!expressao(a,multi)) { erro(a,"INTERPOLACAO_NAO_TERMINADA","Interpolacao nao terminada",marca,ml); return; }
+            if (!expressao(a)) {
+                defeito=4; erro_inicio=marca; erro_linha=ml;
+                break;
+            }
             marca=a->p; ml=a->linha; avancar(a); token(a,"INTERPOLACAO_FIM",marca,ml);
             texto=a->p; texto_linha=a->linha; continue;
         }
-        if (!bruta && atual(a)=='$' && id0(proximo(a)) && proximo(a)!='$') {
-            avancar(a); while (idn(atual(a))) avancar(a); continue;
+        if (!bruta && atual(a)=='$') {
+            size_t marca=a->p, ml=a->linha;
+            avancar(a);
+            if (id0(atual(a)) && atual(a)!='$') {
+                do { avancar(a); } while (idn(atual(a)) && atual(a)!='$');
+            } else {
+                erro(a,"INTERPOLACAO_INVALIDA","Cifrao sem identificador ou expressao",marca,ml);
+            }
+            continue;
         }
         if (atual(a)>=0x80 && !utf8(a)) { defeito=3; break; }
         avancar(a);
@@ -187,7 +198,23 @@ static void string(Scanner *a, int bruta) {
         }
         if (defeito==2) erro(a,"ESCAPE_INVALIDO","Escape invalido",ini,linha);
         else erro(a,"CARACTERE_INVALIDO","UTF-8 invalido na string",ini,linha);
-    } else erro(a,"STRING_NAO_TERMINADA","String nao terminada",ini,linha);
+    } else {
+        if (interpolada && !multi && a->linha != linha) {
+            a->p=ini; a->linha=linha;
+            while (a->p<a->n && atual(a)!='\r' && atual(a)!='\n') avancar(a);
+            a->r->quantidade_erros=primeiro_erro;
+            if (erro_inicio >= a->p) {
+                defeito=1; erro_inicio=ini; erro_linha=linha;
+            }
+        }
+        if (defeito==4)
+            erro(a,"INTERPOLACAO_NAO_TERMINADA","Interpolacao nao terminada",erro_inicio,erro_linha);
+        else erro(a,"STRING_NAO_TERMINADA","String nao terminada",ini,linha);
+    }
+    if (interpolada) {
+        a->r->quantidade_tokens=primeiro_token;
+        token(a,"STRING_INCOMPLETA",ini,linha);
+    }
 }
 
 static int utf8(Scanner *a) {

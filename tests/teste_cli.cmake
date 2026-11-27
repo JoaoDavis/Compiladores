@@ -1,5 +1,41 @@
 set(entrada "${PASTA}/teste_cli.dart")
 set(padrao_diagnosticos "Linha \\| Encontrado \\| Esperado \\| Mensagem[^\r\n]*[\r\n]+(.|\n)*")
+
+file(WRITE "${entrada}" [=[
+var lista = const <int>[?valor, ...itens, ...?outros, if (ok) 1 else 2, for (;;) 3];
+var conjunto = <int>{4};
+var mapa = <String, int>{'a': 5, ?chave: 6, 'b': ?v, ?k: ?w, await for (x in xs) x: 7};
+var registro = const (1, nome: (2,));
+var texto = '$nome' r'${} $$' "$nome ${nome}" '$nome ${nome}' '$prefixo ${/* abre */
+  f({'chave': "interno ${'}'}"}) /* } */
+}';
+]=])
+execute_process(COMMAND "${PROGRAMA}" "${entrada}" RESULT_VARIABLE status OUTPUT_VARIABLE saida)
+if(NOT status EQUAL 0 OR NOT saida MATCHES "Resultado: sintaxe valida")
+    message(FATAL_ERROR "CLI rejeitou colecoes, registros ou strings validos: ${saida}")
+endif()
+
+file(WRITE "${entrada}" [=[
+var lista = [... ];
+var mapa = {chave: };
+var registro = (campo: );
+var texto = '${1; f("${nome}")}';
+var bruto = r'${} $$';
+var invalido = '$1';
+var incompleto = '${';
+var continua = (4,);
+]=])
+execute_process(COMMAND "${PROGRAMA}" "${entrada}" RESULT_VARIABLE status OUTPUT_VARIABLE saida)
+string(REGEX MATCH "${padrao_diagnosticos}" diagnosticos "${saida}")
+if(NOT status EQUAL 0 OR NOT saida MATCHES "Resultado: sintaxe invalida"
+   OR NOT saida MATCHES "INTERPOLACAO_INVALIDA" OR NOT saida MATCHES "INTERPOLACAO_NAO_TERMINADA"
+   OR NOT diagnosticos MATCHES "\n1 *\\|[^\n]*Expressao esperada"
+   OR NOT diagnosticos MATCHES "\n2 *\\|[^\n]*Expressao esperada"
+   OR NOT diagnosticos MATCHES "\n3 *\\|[^\n]*Expressao esperada"
+   OR NOT diagnosticos MATCHES "\n4 *\\|[^\n]*Fim da interpolacao esperado"
+   OR diagnosticos MATCHES "\n[567] *\\|")
+    message(FATAL_ERROR "CLI nao diagnosticou ou recuperou literais malformados: ${saida}")
+endif()
 foreach(expressao
         "a ? b : c" "throw obj..f()" "obj?..x..save()" "a?[i]"
         "f<int>(name: x)" "new C<int>.new(x: 1)" "C.new" "#[]="

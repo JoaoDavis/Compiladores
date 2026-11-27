@@ -104,6 +104,79 @@ static void verificar_texto_de_strings(void) {
     liberar_resultado_lexico(&lexico);
 }
 
+static void verificar_formas_de_interpolacao(void) {
+    const char *fonte =
+        "var a = '$nome';\n"
+        "var b = '${nome}';\n"
+        "var c = r'$nome ${nome}';\n"
+        "var d = '${\n"
+        "  f({'chave': \"interno ${'}'}\"}) /* } */\n"
+        "}';";
+    const char *trechos[] = {"'$nome'", "'${nome}'", "r'$nome ${nome}'", "'${\n"};
+    const NoSintatico *strings[4];
+    ResultadoLexico lexico;
+    ResultadoSintatico sintatico;
+    size_t i;
+    VERIFICAR(analisar_lexico((const unsigned char *)fonte, strlen(fonte), &lexico));
+    VERIFICAR(analisar_sintatico((const unsigned char *)fonte, strlen(fonte), &lexico, &sintatico));
+    VERIFICAR(sintatico.valido);
+    for (i = 0; i < sizeof trechos / sizeof trechos[0]; ++i) {
+        size_t inicio = (size_t)(strstr(fonte, trechos[i]) - fonte);
+        size_t fim = i == 3 ? strlen(fonte) - 1 : inicio + strlen(trechos[i]);
+        strings[i] = procurar_faixa(sintatico.raiz, NO_STRING, inicio, fim);
+        VERIFICAR(strings[i] && strings[i]->linha == i + 1);
+        VERIFICAR(strings[i]->quantidade_filhos == 1 && !strings[i]->recuperado);
+    }
+    for (i = 0; i < 2; ++i) {
+        const NoSintatico *inter = strings[i]->filhos[0];
+        VERIFICAR(inter->tipo == NO_INTERPOLACAO && inter->quantidade_filhos == 1);
+        VERIFICAR(inter->inicio == strings[i]->inicio + 1 && inter->fim == strings[i]->fim - 1);
+        VERIFICAR(inter->filhos[0]->tipo == NO_NOME);
+        VERIFICAR(inter->filhos[0]->inicio == inter->inicio + i + 1);
+        VERIFICAR(inter->filhos[0]->fim - inter->filhos[0]->inicio == 4);
+    }
+    VERIFICAR(strings[2]->filhos[0]->tipo == NO_LITERAL);
+    VERIFICAR(strings[2]->filhos[0]->inicio == strings[2]->inicio + 2);
+    VERIFICAR(strings[2]->filhos[0]->fim == strings[2]->fim - 1);
+    VERIFICAR(strings[3]->filhos[0]->tipo == NO_INTERPOLACAO);
+    VERIFICAR(strings[3]->filhos[0]->filhos[0]->tipo == NO_CHAMADA);
+    VERIFICAR(strings[3]->filhos[0]->filhos[0]->linha == 5);
+    VERIFICAR(contar_tipo(strings[3], NO_INTERPOLACAO) == 2);
+    liberar_resultado_sintatico(&sintatico);
+    liberar_resultado_lexico(&lexico);
+}
+
+static void verificar_recuperacao_de_strings(void) {
+    const char *fonte =
+        "var a = '${1; f(\"${nome}\")}';\n"
+        "var b = '${';\n"
+        "var c = '$1';\n"
+        "var d = r'${} $$';\n"
+        "var e = continua(1);";
+    const char *chamada = strstr(fonte, "continua(1)");
+    const char *interpolacao = strstr(fonte, "${1;");
+    const char *fechamento = strstr(interpolacao, ")}'") + 2;
+    const NoSintatico *no;
+    ResultadoLexico lexico;
+    ResultadoSintatico sintatico;
+    VERIFICAR(analisar_lexico((const unsigned char *)fonte, strlen(fonte), &lexico));
+    VERIFICAR(analisar_sintatico((const unsigned char *)fonte, strlen(fonte), &lexico, &sintatico));
+    VERIFICAR(!sintatico.valido && sintatico.raiz->recuperado);
+    VERIFICAR(lexico.quantidade_erros == 2 && sintatico.quantidade_erros == 2);
+    VERIFICAR(lexico.erros[0].linha == 2 && lexico.erros[1].linha == 3);
+    VERIFICAR(lexico.erros[1].inicio == (size_t)(strstr(fonte, "$1") - fonte));
+    VERIFICAR(lexico.erros[1].tamanho == 1);
+    VERIFICAR(sintatico.erros[0].linha == 1 && sintatico.erros[1].linha == 3);
+    no = procurar_faixa(sintatico.raiz, NO_INTERPOLACAO,
+                        (size_t)(interpolacao - fonte), (size_t)(fechamento - fonte));
+    VERIFICAR(no && no->recuperado && no->quantidade_filhos == 1);
+    no = procurar_faixa(sintatico.raiz, NO_CHAMADA, (size_t)(chamada - fonte),
+                        (size_t)(chamada - fonte) + strlen("continua(1)"));
+    VERIFICAR(no && !no->recuperado && no->linha == 5);
+    liberar_resultado_sintatico(&sintatico);
+    liberar_resultado_lexico(&lexico);
+}
+
 static const NoSintatico *procurar_faixa(const NoSintatico *no,
                                          TipoNoSintatico tipo,
                                          size_t inicio, size_t fim) {
@@ -926,8 +999,73 @@ static void verificar_estrutura_for_em_colecao(void) {
     liberar_resultado_lexico(&lexico);
 }
 
+static void verificar_formas_de_colecao(void) {
+    const char *fonte =
+        "var lista = const <int>[0, ?valor, ...itens, ...?outros, "
+        "if (ok) 1 else 2, for (;;) 3];\n"
+        "var conjunto = <int>{4};\n"
+        "var mapa = <String, int>{'a': 5, ?chave: 6, 'b': ?v, ?k: ?w, "
+        "await for (x in xs) x: 7};\n"
+        "var vazio = (); var unico = (8,); var nomeado = (nome: 9); "
+        "var misto = const (10, campo: <int>[]);";
+    const struct {
+        const char *trecho;
+        TipoNoSintatico tipo;
+        size_t filhos;
+        const char *operador;
+    } formas[] = {
+        {"const <int>[0, ?valor, ...itens, ...?outros, if (ok) 1 else 2, for (;;) 3]",
+         NO_COLECAO, 2, NULL},
+        {"[0, ?valor, ...itens, ...?outros, if (ok) 1 else 2, for (;;) 3]",
+         NO_COLECAO, 6, NULL},
+        {"?valor", NO_EXPRESSAO, 1, "?"},
+        {"...itens", NO_EXPRESSAO, 1, "..."},
+        {"...?outros", NO_EXPRESSAO, 1, "...?"},
+        {"if (ok) 1 else 2", NO_IF, 3, NULL},
+        {"for (;;) 3", NO_FOR, 1, NULL},
+        {"{4}", NO_COLECAO, 1, NULL},
+        {"{'a': 5, ?chave: 6, 'b': ?v, ?k: ?w, await for (x in xs) x: 7}",
+         NO_COLECAO, 5, NULL},
+        {"'a': 5", NO_EXPRESSAO, 2, ":"},
+        {"?chave: 6", NO_EXPRESSAO, 2, ":"},
+        {"'b': ?v", NO_EXPRESSAO, 2, ":"},
+        {"?k: ?w", NO_EXPRESSAO, 2, ":"},
+        {"await for (x in xs) x: 7", NO_FOR, 3, NULL},
+        {"()", NO_REGISTRO, 0, NULL},
+        {"(8,)", NO_REGISTRO, 1, NULL},
+        {"(nome: 9)", NO_REGISTRO, 1, NULL},
+        {"const (10, campo: <int>[])", NO_REGISTRO, 2, NULL}
+    };
+    ResultadoLexico lexico;
+    ResultadoSintatico sintatico;
+    size_t i;
+    VERIFICAR(analisar_lexico((const unsigned char *)fonte, strlen(fonte), &lexico));
+    VERIFICAR(analisar_sintatico((const unsigned char *)fonte, strlen(fonte), &lexico, &sintatico));
+    VERIFICAR(sintatico.valido);
+    for (i = 0; i < sizeof formas / sizeof formas[0]; ++i) {
+        const char *trecho = strstr(fonte, formas[i].trecho);
+        const NoSintatico *no;
+        VERIFICAR(trecho);
+        no = procurar_faixa(sintatico.raiz, formas[i].tipo,
+                            (size_t)(trecho - fonte),
+                            (size_t)(trecho - fonte) + strlen(formas[i].trecho));
+        VERIFICAR(no && no->quantidade_filhos == formas[i].filhos && !no->recuperado);
+        if (formas[i].operador) {
+            size_t inicio = (size_t)(strstr(trecho, formas[i].operador) - fonte);
+            VERIFICAR(no->operador_inicio == inicio);
+            VERIFICAR(no->operador_fim == inicio + strlen(formas[i].operador));
+        }
+    }
+    liberar_resultado_sintatico(&sintatico);
+    liberar_resultado_lexico(&lexico);
+}
+
 static void verificar_recuperacao_elementos_colecao(void) {
     const char *casos[] = {
+        "[... ]",
+        "{chave: }",
+        "(campo: )",
+        "[if (ok) , 2]",
         "[for (obj.item in itens) item]",
         "[for ((a,b) in itens) a]",
         "[for (var item = outro in itens) item]",
@@ -1047,6 +1185,7 @@ int main(void) {
     verificar_tipos_em_padroes();
     verificar_assinaturas_anonimas();
     verificar_estrutura_for_em_colecao();
+    verificar_formas_de_colecao();
     verificar_recuperacao_elementos_colecao();
     verificar_operadores_maior_separados();
     verificar_expressao("void f() { var x = a is T? Function() Function(); }",
@@ -1115,6 +1254,8 @@ int main(void) {
     verificar_familia("void f<T,>() {} void ok() {}", 0, NO_FUNCAO);
     verificar_familia("void f<T, U>() { var x = f<List<T>, U>(); }", 1, NO_CHAMADA);
     verificar_texto_de_strings();
+    verificar_formas_de_interpolacao();
+    verificar_recuperacao_de_strings();
     verificar_guardas_aninhadas();
     verificar_guarda_com_funcao();
     verificar_familia("void f() { var x = switch (v) { _ when (a) => b }; }", 1, NO_SWITCH);

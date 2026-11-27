@@ -71,6 +71,8 @@ Quebras de linha presentes em um lexema devem aparecer escapadas na tabela, por 
 - Uma string sem `${...}` produz um token da classe específica do catálogo, com aspas e eventual prefixo `r` no lexema. `$nome` permanece no mesmo token.
 - Uma string com `${...}` produz, em ordem, `STRING_INTERPOLADA_ABERTURA` (aspas iniciais), `STRING_INTERPOLADA_TEXTO` (somente se não vazio), `INTERPOLACAO_INICIO` (`${`), os tokens da expressão, `INTERPOLACAO_FIM` (`}` correspondente), novos trechos de texto e `STRING_INTERPOLADA_FECHAMENTO` (aspas finais). Esses nomes concretizam os fragmentos ABERTURA, TEXTO e FECHAMENTO de `TOKENS.md`. Chaves comuns da expressão continuam `DELIMITADOR`.
 - Strings e comentários dentro da expressão interpolada seguem suas próprias regras; chaves em seu texto não alteram o emparelhamento da interpolação. Strings brutas nunca interpolam.
+- Uma expressão entre `${` e `}` pode cruzar linhas mesmo quando o texto da string usa aspas simples ou duplas sem triplicação.
+- Se o lexer já tiver emitido fragmentos de uma string que não consegue terminar, substitui os fragmentos por `STRING_INCOMPLETA`, com a faixa do trecho descartado. O parser marca esse nó como recuperado.
 
 ## Diagnósticos e recuperação
 
@@ -83,7 +85,8 @@ Um trecho inválido entra somente na tabela de erros. O analisador deve avançar
 | `ESCAPE_INVALIDO` | Escape malformado ou valor Unicode acima de U+10FFFF | Consumir até o fechamento da string ou até antes da quebra proibida; emitir um erro para a string. |
 | `STRING_NAO_TERMINADA` | String chega a quebra proibida ou EOF sem fechamento | Consumir até antes da quebra, ou até EOF; retomar na quebra quando houver. |
 | `COMENTARIO_NAO_TERMINADO` | Bloco ainda aberto em EOF | Consumir até EOF; erro começa na abertura externa. |
-| `INTERPOLACAO_NAO_TERMINADA` | `${` sem `}` antes de EOF ou do fim de string de uma linha | Erro começa em `${`; retomar após a quebra, quando houver, ou em EOF. |
+| `INTERPOLACAO_INVALIDA` | Cifrão sem escape fora de uma string bruta e sem identificador ou `{` logo depois | O erro aponta para o cifrão. A análise da string continua. |
+| `INTERPOLACAO_NAO_TERMINADA` | `${` sem chave correspondente até EOF | O erro começa em `${`. Com aspas não triplicadas, retomar na primeira quebra da string disponível. |
 
 Evitar diagnósticos duplicados para o mesmo trecho de string. `1.toString()` começa com `INTEIRO_DECIMAL(1)`; `1e+;` produz `NUMERO_INVALIDO(1e+)` e depois `DELIMITADOR(;)`. Mesmo depois de erro até o fim da entrada, emitir `EOF`.
 
