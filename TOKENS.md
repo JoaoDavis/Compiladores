@@ -24,6 +24,7 @@ Abreviações nas transições: `D=[0-9]`, `H=[0-9a-fA-F]`, `L=[A-Za-z_$]`, `C=[
 | STRING_MULTILINHA_SIMPLES / DUPLA | Texto com três aspas, quebras de linha, escapes e $nome. |
 | STRING_BRUTA_SIMPLES / DUPLA / MULTILINHA_SIMPLES / MULTILINHA_DUPLA | Texto prefixado por r, sem escapes nem interpolação. |
 | STRING_INTERPOLADA e fragmentos | Texto e marcadores ${ e } intercalados com tokens de expressões. |
+| STRING_INCOMPLETA | Token de recuperação que substitui os fragmentos de uma string interpolada interrompida por erro léxico. |
 | OPERADOR / DELIMITADOR / OUTROS_SIMBOLOS | Cada símbolo listado nas fichas individuais. |
 | ESPACO / COMENTARIO_LINHA / COMENTARIO_BLOCO | Separadores e comentários; normalmente descartados. Documentação pode ser preservada. |
 | SCRIPT_TAG / BOM | Cabeçalho #! inicial e marca Unicode U+FEFF inicial. |

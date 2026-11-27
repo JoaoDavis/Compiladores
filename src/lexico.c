@@ -129,7 +129,7 @@ static int escape(Scanner *a, int multi) {
 
 static void elemento(Scanner *a);
 static int utf8(Scanner *a);
-static int expressao(Scanner *a) {
+static int expressao_interpolada(Scanner *a) {
     size_t profundidade = 0;
     while (a->p < a->n && !a->falhou) {
         if (atual(a) == '}' && profundidade == 0) return 1;
@@ -139,18 +139,35 @@ static int expressao(Scanner *a) {
     }
     return 0;
 }
+
+static int segunda_string_fecha_antes(Scanner s, size_t texto, size_t limite, int aspas) {
+    s.p=texto;
+    while (s.p<limite && atual(&s)!='\r' && atual(&s)!='\n') {
+        if (atual(&s)==aspas) return 1;
+        if (atual(&s)=='\\') {
+            if (!escape(&s,0)) break;
+        } else avancar(&s);
+    }
+    return 0;
+}
+
 static void string(Scanner *a, int bruta) {
     size_t ini=a->p, linha=a->linha, texto, texto_linha;
     size_t primeiro_token=a->r->quantidade_tokens, primeiro_erro=a->r->quantidade_erros;
-    size_t erro_inicio=ini, erro_linha=linha;
-    int aspas, multi, interpolada=0, defeito=0;
+    size_t erro_inicio=ini, erro_linha=linha, erros_antes_da_expressao=0;
+    size_t primeira_interpolacao=a->n;
+    int aspas, multi, interpolada=0;
+    enum { SEM_DEFEITO, SEM_ASPAS_FINAIS, ESCAPE_MALFORMADO,
+           UTF8_MALFORMADO, SEM_CHAVE_FINAL } defeito=SEM_DEFEITO;
     const char *tipo;
     if (bruta) avancar(a);
     aspas=atual(a); multi = a->p+2<a->n && a->s[a->p+1]==aspas && a->s[a->p+2]==aspas;
     avancar(a); if (multi) { avancar(a); avancar(a); }
     texto=a->p; texto_linha=a->linha;
     for (;;) {
-        if (a->p==a->n || (!multi && (atual(a)=='\r'||atual(a)=='\n'))) { defeito=1; break; }
+        if (a->p==a->n || (!multi && (atual(a)=='\r'||atual(a)=='\n'))) {
+            defeito=SEM_ASPAS_FINAIS; break;
+        }
         if (atual(a)==aspas && (!multi || (a->p+2<a->n && a->s[a->p+1]==aspas && a->s[a->p+2]==aspas))) {
             size_t fim=a->p, fim_linha=a->linha;
             if (interpolada && fim>texto) token(a,"STRING_INTERPOLADA_TEXTO",texto,texto_linha);
@@ -163,14 +180,22 @@ static void string(Scanner *a, int bruta) {
             }
             return;
         }
-        if (!bruta && atual(a)=='\\') { if (!escape(a,multi)) { defeito=2; break; } continue; }
+        if (!bruta && atual(a)=='\\') {
+            if (!escape(a,multi)) { defeito=ESCAPE_MALFORMADO; break; }
+            continue;
+        }
         if (!bruta && em(a,a->p,"${")) {
             size_t marca=a->p, ml=a->linha;
-            if (!interpolada) { size_t salvo=a->p; a->p=texto; token(a,"STRING_INTERPOLADA_ABERTURA",ini,linha); a->p=salvo; interpolada=1; }
+            if (!interpolada) {
+                primeira_interpolacao=marca;
+                a->p=texto; token(a,"STRING_INTERPOLADA_ABERTURA",ini,linha); a->p=marca;
+                interpolada=1;
+            }
             if (marca>texto) token(a,"STRING_INTERPOLADA_TEXTO",texto,texto_linha);
             avancar(a); avancar(a); token(a,"INTERPOLACAO_INICIO",marca,ml);
-            if (!expressao(a)) {
-                defeito=4; erro_inicio=marca; erro_linha=ml;
+            erros_antes_da_expressao=a->r->quantidade_erros;
+            if (!expressao_interpolada(a)) {
+                defeito=SEM_CHAVE_FINAL; erro_inicio=marca; erro_linha=ml;
                 break;
             }
             marca=a->p; ml=a->linha; avancar(a); token(a,"INTERPOLACAO_FIM",marca,ml);
@@ -186,28 +211,37 @@ static void string(Scanner *a, int bruta) {
             }
             continue;
         }
-        if (atual(a)>=0x80 && !utf8(a)) { defeito=3; break; }
+        if (atual(a)>=0x80 && !utf8(a)) { defeito=UTF8_MALFORMADO; break; }
         avancar(a);
     }
-    if (defeito==2 || defeito==3) {
+    if (multi && (defeito==SEM_ASPAS_FINAIS || defeito==SEM_CHAVE_FINAL) &&
+        segunda_string_fecha_antes(*a, ini+bruta+3, primeira_interpolacao, aspas)) {
+        /* Sem fechamento triplo, as primeiras duas aspas formam uma string vazia. */
+        a->p=ini+bruta+2; a->linha=linha;
+        a->r->quantidade_tokens=primeiro_token;
+        a->r->quantidade_erros=primeiro_erro;
+        if (bruta) tipo=aspas=='\'' ? "STRING_BRUTA_SIMPLES":"STRING_BRUTA_DUPLA";
+        else tipo=aspas=='\'' ? "STRING_SIMPLES":"STRING_DUPLA";
+        token(a,tipo,ini,linha);
+        return;
+    }
+    if (defeito==ESCAPE_MALFORMADO || defeito==UTF8_MALFORMADO) {
         while (a->p<a->n && (multi || (atual(a)!='\r' && atual(a)!='\n'))) {
             if (atual(a)==aspas && (!multi || (a->p+2<a->n && a->s[a->p+1]==aspas && a->s[a->p+2]==aspas))) {
                 avancar(a); if (multi) { avancar(a); avancar(a); } break;
             }
             avancar(a);
         }
-        if (defeito==2) erro(a,"ESCAPE_INVALIDO","Escape invalido",ini,linha);
+        if (defeito==ESCAPE_MALFORMADO) erro(a,"ESCAPE_INVALIDO","Escape invalido",ini,linha);
         else erro(a,"CARACTERE_INVALIDO","UTF-8 invalido na string",ini,linha);
     } else {
-        if (interpolada && !multi && a->linha != linha) {
-            a->p=ini; a->linha=linha;
+        if (defeito==SEM_CHAVE_FINAL && !multi && a->linha != erro_linha) {
+            /* A busca pela chave pode ter lido codigo alem da string incompleta. */
+            a->p=erro_inicio; a->linha=erro_linha;
             while (a->p<a->n && atual(a)!='\r' && atual(a)!='\n') avancar(a);
-            a->r->quantidade_erros=primeiro_erro;
-            if (erro_inicio >= a->p) {
-                defeito=1; erro_inicio=ini; erro_linha=linha;
-            }
+            a->r->quantidade_erros=erros_antes_da_expressao;
         }
-        if (defeito==4)
+        if (defeito==SEM_CHAVE_FINAL)
             erro(a,"INTERPOLACAO_NAO_TERMINADA","Interpolacao nao terminada",erro_inicio,erro_linha);
         else erro(a,"STRING_NAO_TERMINADA","String nao terminada",ini,linha);
     }

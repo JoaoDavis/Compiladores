@@ -164,6 +164,10 @@ static void encerrar(Parser *p, NoSintatico *no) {
     if (no) {
         size_t fim_no = pos_fim(p);
         no->fim = fim_no < no->inicio ? no->inicio : fim_no;
+        if (no->recuperado && no->quantidade_filhos) {
+            const NoSintatico *ultimo = no->filhos[no->quantidade_filhos - 1];
+            if (ultimo->fim > no->fim) no->fim = ultimo->fim;
+        }
     }
 }
 
@@ -625,6 +629,17 @@ static int precedencia(Parser *p) {
     return 0;
 }
 
+static NoSintatico *elemento_simples_colecao(Parser *p) {
+    NoSintatico *item = novo(p, NO_EXPRESSAO);
+    if (aceita(p, "?")) {
+        marcar_operador(p, item);
+        consumir(p);
+    }
+    filho(p, item, expressao_embutida(p));
+    encerrar(p, item);
+    return item;
+}
+
 static NoSintatico *elemento_colecao(Parser *p) {
     NoSintatico *item;
     if (!entrar(p)) return folha(p, NO_RECUPERADO);
@@ -647,24 +662,24 @@ static NoSintatico *elemento_colecao(Parser *p) {
         consumir(p);
         cabecalho_for(p, item);
         filho(p, item, elemento_colecao(p));
-    } else {
+    } else if (aceita(p, "...") || aceita(p, "...?")) {
         item = novo(p, NO_EXPRESSAO);
-        if (aceita(p, "...") || aceita(p, "...?")) {
+        marcar_operador(p, item);
+        consumir(p);
+        filho(p, item, expressao_embutida(p));
+    } else {
+        item = elemento_simples_colecao(p);
+        if (aceita(p, ":")) {
+            if (item->operador_fim) {
+                NoSintatico *chave = item;
+                item = novo(p, NO_EXPRESSAO);
+                item->inicio = chave->inicio;
+                item->linha = chave->linha;
+                filho(p, item, chave);
+            }
             marcar_operador(p, item);
             consumir(p);
-            filho(p, item, expressao_embutida(p));
-        } else {
-            if (aceita(p, "?")) {
-                marcar_operador(p, item);
-                consumir(p);
-            }
-            filho(p, item, expressao_embutida(p));
-            if (aceita(p, ":")) {
-                marcar_operador(p, item);
-                consumir(p);
-                tomar(p, "?");
-                filho(p, item, expressao_embutida(p));
-            }
+            filho(p, item, aceita(p, "?") ? elemento_simples_colecao(p) : expressao_embutida(p));
         }
     }
     encerrar(p, item);
@@ -717,23 +732,26 @@ static size_t linha_na_string(const Parser *p, const Token *t, size_t deslocamen
     return *linha;
 }
 
+static int inicio_nome_interpolado(unsigned char c) {
+    return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '_';
+}
+
 static void fragmento_string(Parser *p, NoSintatico *no, const Token *t,
                              size_t inicio, size_t fim_texto, int interpolar) {
     size_t i, inicio_texto = inicio, cursor_linha = 0, linha = t->linha;
     if (interpolar) {
-        for (i = inicio; i + 1 < fim_texto; ++i) {
+        for (i = inicio; i < fim_texto; ++i) {
             if (p->entrada[t->inicio + i] == '$' &&
-                !cifrao_escapado(p->entrada, t->inicio + inicio, t->inicio + i) &&
-                ((p->entrada[t->inicio + i + 1] >= 'A' && p->entrada[t->inicio + i + 1] <= 'Z') ||
-                 (p->entrada[t->inicio + i + 1] >= 'a' && p->entrada[t->inicio + i + 1] <= 'z') ||
-                 p->entrada[t->inicio + i + 1] == '_')) {
+                !cifrao_escapado(p->entrada, t->inicio + inicio, t->inicio + i)) {
                 size_t j = i + 2;
                 NoSintatico *inter;
+                if (i + 1 == fim_texto || !inicio_nome_interpolado(p->entrada[t->inicio + i + 1])) {
+                    no->recuperado = 1;
+                    continue;
+                }
                 while (j < fim_texto &&
-                       ((p->entrada[t->inicio + j] >= 'A' && p->entrada[t->inicio + j] <= 'Z') ||
-                        (p->entrada[t->inicio + j] >= 'a' && p->entrada[t->inicio + j] <= 'z') ||
-                        (p->entrada[t->inicio + j] >= '0' && p->entrada[t->inicio + j] <= '9') ||
-                        p->entrada[t->inicio + j] == '_')) ++j;
+                       (inicio_nome_interpolado(p->entrada[t->inicio + j]) ||
+                        (p->entrada[t->inicio + j] >= '0' && p->entrada[t->inicio + j] <= '9'))) ++j;
                 if (i > inicio_texto)
                     filho(p, no, fatia(p, NO_LITERAL, t->inicio + inicio_texto,
                                        t->inicio + i, linha_na_string(p, t, inicio_texto, &cursor_linha, &linha)));

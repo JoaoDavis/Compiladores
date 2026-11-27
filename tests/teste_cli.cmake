@@ -6,6 +6,7 @@ var lista = const <int>[?valor, ...itens, ...?outros, if (ok) 1 else 2, for (;;)
 var conjunto = <int>{4};
 var mapa = <String, int>{'a': 5, ?chave: 6, 'b': ?v, ?k: ?w, await for (x in xs) x: 7};
 var registro = const (1, nome: (2,));
+var vazias = '''';
 var texto = '$nome' r'${} $$' "$nome ${nome}" '$nome ${nome}' '$prefixo ${/* abre */
   f({'chave': "interno ${'}'}"}) /* } */
 }';
