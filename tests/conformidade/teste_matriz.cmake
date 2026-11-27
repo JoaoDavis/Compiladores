@@ -117,6 +117,24 @@ verificar_par(acessor_de_registro
     [=[external (int, int) get x => (1, 2);]=] "NO_FUNCAO" "NO_TIPO")
 verificar_par(late_superior [=[late final Unknown x; late var y = 1;]=]
     [=[late const x = 0; void ok() {}]=] "NO_VARIAVEL")
+verificar_par(late_local
+    [=[void f() { late<T extends Unknown>() {} late(); late = x; late (A, B) par; }]=]
+    [=[void f() { late const x = 0; return; }]=]
+    "NO_FUNCAO" "NO_CHAMADA" "NO_ATRIBUICAO" "NO_VARIAVEL")
+verificar_par(const_local
+    [=[void f() { const C(); const [1]; const int x = 1; }]=]
+    [=[void f() { const [1; return; }]=]
+    "NO_CHAMADA" "NO_COLECAO" "NO_VARIAVEL")
+verificar_par(switch_expressao_comando
+    [=[void f() { switch (v) { _ => 1 }; switch (v) { label: case _: break; } }]=]
+    [=[void f() { switch (v) { _ => , }; return; }]=] "NO_SWITCH" "NO_CASE")
+verificar_par(switch_vazio_expressao
+    [=[void f() { switch (v) {} ?? x; switch (v) {}.m(); switch (v) {} !.p;
+        switch (v) {} [i] += x; switch (v) {} as(1); switch (v) {} <T>[]; }]=]
+    [=[void f() { switch (v) {} ?? ; return; }]=] "NO_SWITCH" "NO_OPERACAO" "NO_CHAMADA")
+verificar_par(inicializador_for
+    [=[void f() { for (const C();;) {} for (late (A, B) par;;) {} }]=]
+    [=[void f() { for (const C() =) {} }]=] "NO_FOR" "NO_CHAMADA" "NO_VARIAVEL")
 verificar_par(augment_class [=[augment class C<T> with M { augment C(); augment int x; }]=]
     [=[augment class C = B with M;]=] "NO_CLASSE" "NO_CONSTRUTOR" "NO_VARIAVEL")
 verificar_par(augment_mixin [=[augment base mixin M on A, B {}]=]

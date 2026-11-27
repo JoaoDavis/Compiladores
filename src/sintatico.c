@@ -3376,6 +3376,18 @@ static void prefixo_for_in(Parser *p, NoSintatico *no, size_t separador) {
     filho(p, no, var);
 }
 
+static int inicia_variavel_local(Parser *p) {
+    Parser q = *p;
+    if (aceita(p, "var") || aceita(p, "final")) return 1;
+    if (tomar(&q, "late"))
+        return aceita(&q, "var") || aceita(&q, "final") || aceita(&q, "const") ||
+               nome_apos_tipo(&q, 1) != q.posicao;
+    if (tomar(&q, "const"))
+        return (nome(&q) && (proximo(&q, "=") || proximo(&q, ";") ||
+                            proximo(&q, ","))) || nome_apos_tipo(&q, 1) != q.posicao;
+    return 0;
+}
+
 static NoSintatico *cabecalho_for(Parser *p, NoSintatico *no) {
     if (aceita(p, "await")) {
         marcar_operador(p, no);
@@ -3392,9 +3404,8 @@ static NoSintatico *cabecalho_for(Parser *p, NoSintatico *no) {
         return no;
     }
     if (!aceita(p, ";")) {
-        if (aceita(p, "var") || aceita(p, "final") ||
-            aceita(p, "const") || aceita(p, "@") || possivel_tipo_declaracao(p) ||
-            ((aceita(p, "late") || aceita(p, "covariant")) &&
+        if (inicia_variavel_local(p) || aceita(p, "@") || possivel_tipo_declaracao(p) ||
+            (aceita(p, "covariant") &&
              (proximo(p, "var") || proximo(p, "final") ||
               proximo(p, "const") || proximo(p, "late")))) {
             int cascatas = p->sem_cascata;
@@ -3425,6 +3436,40 @@ static int inicia_caso_switch(Parser *p) {
         consumir(&q);
     }
     return aceita(&q, "case") || aceita(&q, "default");
+}
+
+static int sondar_comando(Parser *p) {
+    Parser *sonda = criar_sonda(p);
+    ResultadoSintatico *resultado = sonda->resultado;
+    int falhou = setjmp(sonda->falha_alocacao);
+    int valido = 0;
+    if (!falhou) {
+        comando(sonda);
+        valido = !resultado->quantidade_erros && sonda->posicao > p->posicao;
+    }
+    liberar_sonda(sonda, resultado);
+    if (falhou) longjmp(p->falha_alocacao, 1);
+    return valido;
+}
+
+static int switch_como_comando(Parser *p) {
+    Parser q = *p;
+    size_t corpo;
+    consumir(&q);
+    corpo = depois_dos_parenteses(&q);
+    if (!corpo || corpo >= q.lexico->quantidade_tokens) return 1;
+    q.posicao = corpo;
+    if (!tomar(&q, "{")) return 1;
+    if (!tomar(&q, "}"))
+        return inicia_caso_switch(&q) || (nome(&q) && proximo(&q, ":"));
+    /* Depois de um switch vazio, prefira um novo comando se o token
+       que tambem pode continuar a expressao introduzir um comando valido. */
+    if (aceita(&q, "as") || aceita(&q, "<") || aceita(&q, "-") ||
+        aceita(&q, "!") || aceita(&q, "(") || aceita(&q, "[") ||
+        aceita(&q, "++") || aceita(&q, "--"))
+        return sondar_comando(&q);
+    return !(aceita(&q, ".") || aceita(&q, "?.") || aceita(&q, "?") ||
+             aceita(&q, "..") || aceita(&q, "?..") || precedencia(&q));
 }
 
 static void comandos_ate_fecho(Parser *p, NoSintatico *no, int em_caso) {
@@ -3515,7 +3560,8 @@ static NoSintatico *comando(Parser *p) {
         filho(p, no, expressao(p, 1));
         exigir(p, ")", no);
         exigir(p, ";", no);
-    } else if (tomar(p, "switch")) {
+    } else if (aceita(p, "switch") && switch_como_comando(p)) {
+        consumir(p);
         no = novo(p, NO_SWITCH);
         int padrao_visto = 0;
         exigir(p, "(", no);
@@ -3598,8 +3644,7 @@ static NoSintatico *comando(Parser *p) {
         encerrar(p, args);
         filho(p, no, args);
         exigir(p, ";", no);
-    } else if (aceita(p, "var") || aceita(p, "final") ||
-               aceita(p, "const") || aceita(p, "late")) {
+    } else if (inicia_variavel_local(p)) {
         no = variavel(p, 0, 1);
     } else if (aceita(p, ";")) {
         no = novo(p, NO_COMANDO);

@@ -1678,11 +1678,31 @@ static void verificar_unidade_combinada(const char *caminho, int valido) {
 }
 
 int main(int argc, char **argv) {
+    VERIFICAR(argc == 1 || argc == 3);
     if (argc == 3) {
         verificar_unidade_combinada(argv[1], 1);
         verificar_unidade_combinada(argv[2], 0);
     }
     verificar_funcoes_assincronas_e_geradoras();
+    verificar_familia("void f() { late<T extends Unknown>() {} late(); late = x; late (A, B) par; }",
+                      1, NO_ATRIBUICAO);
+    verificar_familia("void f() { late const x = 0; return; }", 0, NO_RETORNO);
+    verificar_familia("void f() { switch (v) { _ => 1 }; switch (v) { label: case _: break; } }",
+                      1, NO_CASE);
+    verificar_familia("void f() { switch (v) { _ => , }; return; }", 0, NO_RETORNO);
+    verificar_familia("void f() { switch (v) {} ?? x; switch (v) {}.m(); }", 1, NO_OPERACAO);
+    verificar_familia("void f() { switch (v) {} ?? ; return; }", 0, NO_RETORNO);
+    verificar_familia("void f() { switch (v) {} as(1); switch (v) {} as = x; }",
+                      1, NO_ATRIBUICAO);
+    verificar_familia("void f() { switch (v) {} <T>[]; switch (v) {} <T>{}; }",
+                      1, NO_COLECAO);
+    verificar_familia("void f() { switch (v) {} !.p; switch (v) {} [i] += x; }",
+                      1, NO_ATRIBUICAO);
+    verificar_familia("void f() { const C(); const [1]; const int x = 1; }", 1, NO_COLECAO);
+    verificar_familia("void f() { const [1; return; }", 0, NO_RETORNO);
+    verificar_familia("void f() { for (const C();;) {} for (late (A, B) par;;) {} }",
+                      1, NO_FOR);
+    verificar_familia("void f() { for (const C() =) {} }", 0, NO_FOR);
     verificar_contextos_de_padroes();
     verificar_comandos_no_corpo();
     verificar_recuperacao_de_comandos();
