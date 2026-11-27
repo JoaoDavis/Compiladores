@@ -8,7 +8,7 @@ Cada ficha apresenta conteúdo, regex e autômato por transições. Uma tabela d
 
 Regex em sintaxe compatível com Python `re`/PCRE, aplicada na posição atual (`match`, não busca livre). Para testar um lexema isolado, use `fullmatch`. O lookahead `(?!...)` verifica sem consumir; pode ser substituído no lexer pela consulta ao próximo caractere. Não use `\b` como substituto da fronteira de identificador, pois `$` também pertence a identificadores Dart.
 
-Prioridades de varredura: prefixos de três aspas antes de strings de uma aspa; strings prefixadas por r antes do identificador isolado r; comentários antes de operadores / e *. SCRIPT_TAG e BOM são aceitos apenas no início. Dentro de strings e comentários, valem as regras do estado atual. Após reconhecer um identificador inteiro, consulte a lista de palavras.
+Prioridades de varredura: prefixos de três aspas antes de strings de uma aspa; strings prefixadas por r antes do identificador isolado r; comentários antes de operadores / e *. BOM só é aceito no primeiro byte. SCRIPT_TAG pode vir após BOM opcional, espaços e comentários iniciais, antes da unidade Dart. Dentro de strings e comentários, valem as regras do estado atual. Após reconhecer um identificador inteiro, consulte a lista de palavras.
 
 Abreviações nas transições: `D=[0-9]`, `H=[0-9a-fA-F]`, `L=[A-Za-z_$]`, `C=[A-Za-z0-9_$]`; `EOF` é fim da entrada, `ε` é ação sem consumo. Cada ocorrência de uma submáquina deve ser instanciada no estado de origem e retornar ao destino indicado. Isso define um autômato finito expandível, não uma chamada recursiva, salvo os casos expressamente descritos com pilha.
 
@@ -657,7 +657,7 @@ Justificativa: aberturas e fechamentos podem estar aninhados em profundidade arb
 
 ### SCRIPT_TAG
 
-Conteúdo: Linha inicial #! com quebra final; apenas no início, depois de BOM opcional.
+Conteúdo: Linha #! com quebra final, antes da unidade Dart e após BOM opcional, espaços ou comentários iniciais.
 
 Expressão regular (expandida):
 

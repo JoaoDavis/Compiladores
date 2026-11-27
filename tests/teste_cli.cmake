@@ -1,5 +1,7 @@
 set(entrada "${PASTA}/teste_cli.dart")
 
+include("${CMAKE_CURRENT_LIST_DIR}/conformidade/teste_matriz.cmake")
+
 set(trecho_guarda "when ok")
 set(trecho_caso "_ ${trecho_guarda} => g()")
 set(fonte "void f() { switch (v) { case [var x] when x > 0: var y = switch (x) { _ 1, ${trecho_caso} }; default: break; } }")

@@ -12,6 +12,9 @@ Este documento define o contrato da análise sintática e as decisões para conc
 
 ## Inventário de cobertura
 
+Os casos executáveis de unidade completa estão na
+[matriz de cobertura sintática](matriz-dart-3.6.md).
+
 Cada família abaixo abrange todas as alternativas aplicáveis da gramática fixada, inclusive combinações e formas aninhadas. Os exemplos são amostras, não uma lista exaustiva de formas aceitas.
 
 | Família | Cobertura exigida | Amostra |

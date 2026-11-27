@@ -63,7 +63,7 @@ Quebras de linha presentes em um lexema devem aparecer escapadas na tabela, por 
 - Receber um argumento com caminho `.dart` (sem distinguir maiúsculas de minúsculas). Erros ao abrir ou ler o arquivo são falhas operacionais, não erros léxicos.
 - Ler o conteúdo uma vez, preservando bytes e comprimento, inclusive `\0`. Substituir a impressão do conteúdo bruto pelas duas tabelas. Um arquivo vazio produz somente `EOF` na linha 1.
 - Interpretar o arquivo como UTF-8. Um BOM UTF-8 inicial é `BOM`; sequências UTF-8 inválidas produzem `CARACTERE_INVALIDO`. Identificadores continuam restritos ao ASCII definido no catálogo.
-- Emitir `BOM` e `SCRIPT_TAG` apenas no início permitido pelo catálogo. Espaços e comentários são reconhecidos, mas não emitidos. `@` e `#` são `OUTROS_SIMBOLOS`, não erros.
+- Emitir `BOM` apenas no primeiro byte. Reconhecer `SCRIPT_TAG` antes do primeiro token da unidade, após BOM opcional, espaços ou comentários. Espaços e comentários são reconhecidos, mas não emitidos. `@` e `#` são `OUTROS_SIMBOLOS`, não erros.
 - Para os símbolos do catálogo, usar `OPERADOR` nas categorias de operação, acesso, nulidade e expansão; `DELIMITADOR` para parênteses, colchetes, chaves, vírgula e ponto e vírgula; `OUTROS_SIMBOLOS` para `=>`, `@` e `#`.
 
 ## Strings e interpolação

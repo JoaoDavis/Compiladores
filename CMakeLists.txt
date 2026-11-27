@@ -29,7 +29,9 @@ if(BUILD_TESTING)
         src/sintatico.c
     )
     target_include_directories(teste_sintatico PRIVATE include)
-    add_test(NAME sintatico_api COMMAND teste_sintatico)
+    add_test(NAME sintatico_api COMMAND teste_sintatico
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/conformidade/unidade_valida.dart"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/conformidade/unidade_invalida.dart")
     add_test(NAME sintatico_cli COMMAND ${CMAKE_COMMAND}
         -DPROGRAMA=$<TARGET_FILE:leitor_arquivo_txt>
         -DPASTA=${CMAKE_CURRENT_BINARY_DIR}

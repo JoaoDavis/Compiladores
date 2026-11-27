@@ -1,0 +1,80 @@
+# Matriz de cobertura sintática Dart 3.6
+
+A referência é a gramática `tools/spec_parser/Dart.g` do SDK Dart na tag
+`3.6.0`. O blob Git conferido é `d4a7f9dfd0cb797a37e364c768101236f0d0e0bc`.
+[Gramática Dart 3.6.0](https://github.com/dart-lang/sdk/blob/3.6.0/tools/spec_parser/Dart.g)
+
+Cada identificador na coluna CLI aponta para um par executável em
+[`teste_matriz.cmake`](../tests/conformidade/teste_matriz.cmake). O primeiro
+fragmento do par é uma unidade válida e o segundo contém a construção inválida.
+O CTest executa ambos com `--ast` e confere o resumo, as categorias indicadas
+da AST válida e a marca de recuperação na unidade inválida. A última coluna
+indica a cobertura correspondente na API pública em
+[`teste_sintatico.c`](../tests/teste_sintatico.c).
+
+| Produções relacionadas e formas exercitadas | CLI | API |
+|---|---|---|
+| `startSymbol`, `libraryDeclaration`, `libraryName`, `metadata`, `SCRIPT_TAG`. Biblioteca sem nome, tag de script com ou sem comentários iniciais e anotação que usa identificador embutido | `cabecalho`, `tag_com_comentario` | `verificar_diretiva_estruturada` e testes de ordem e cabeçalho em `main` |
+| `partDeclaration`, `partHeader`, `partDirective`, `libraryExport`. Cabeçalho de parte com URI e metadados, exportação e ordem das diretivas | `parte` | Testes de diretivas em `main` |
+| `libraryNameBody`, `libraryAugmentImport`, `importSpecification`, `combinator`. Biblioteca e importação de augmentação, rejeição de combinador nessa forma | `augmentacao` | Testes de diretivas em `main` |
+| `configurableUri`, `configurationUri`, `uriTest`, `typeIdentifier`. URI condicional, prefixo e rejeição de identificador embutido como prefixo | `configuracao` | `verificar_diretiva_estruturada` e testes de prefixo em `main` |
+| `builtInIdentifier`, `identifier`, `topLevelDefinition`. Identificadores de diretiva usados como nomes de funções com e sem parâmetros de tipo | `identificadores` | Teste de funções chamadas `import`, `export` e `part` em `main` |
+| `classDeclaration`, `mixinClassModifiers`, `mixinApplicationClass`, `mixinApplication`. Classe com mixin, aplicação de mixin e combinação inválida de modificadores | `classes` | `verificar_membros_estruturados` e testes de modificadores em `main` |
+| `extensionDeclaration`, `extensionTypeDeclaration`, `representationDeclaration`. Extensão genérica, representação de um campo e rejeição de dois campos | `extensoes` | `verificar_membros_estruturados` e testes de extensões em `main` |
+| `mixinDeclaration`, `enumType`, `enumEntry`. Cláusulas `on` e `implements`, entrada simples ou com construtor nomeado e separador antes de membros | `misturas_enum` | `verificar_membros_estruturados` e testes de enum em `main` |
+| `constructorSignature`, `redirection`, `redirectingFactoryConstructorSignature`. Redirecionamentos generativo e de fábrica, rejeição de inicializador junto ao redirecionamento | `construtores` | `verificar_membros_estruturados` e testes de construtores em `main` |
+| `getterSignature`, `setterSignature`, `operatorSignature`, `operator`. Acessores, indexação e rejeição de sobrecarga de incremento | `membros` | `verificar_membros_estruturados` e testes de operadores em `main` |
+| `typeAlias`, `recordType`, `functionType`, `namedParameterType`. Tipos de registro com campo nomeado e função genérica com parâmetro obrigatório nomeado | `tipos` | Testes de tipos de registro, função e aliases em `main` |
+| `normalFormalParameter`, `defaultFormalParameter`, `defaultNamedParameter`. Metadados, parâmetro posicional opcional com valor padrão e parâmetro nomeado obrigatório | `parametros` | Testes de parâmetros em `main` |
+| `statement`, `forStatement`, `ifStatement`, `doStatement`. Rótulo, laço clássico, controle de fluxo, `if/else` e condição ausente | `comandos` | Testes de comandos e recuperação em `main` |
+| `tryStatement`, `onPart`, `catchPart`, `finallyPart`, `throwExpression`, `rethrowStatement`. Captura tipada, pilha, relançamento e recuperação de `try` incompleto | `excecoes` | Testes de comandos em `main` |
+| `switchStatementCase`, `switchStatementDefault`, `guardedPattern`. Guarda em padrão de lista, caso padrão e expressão de guarda ausente | `switch` | Testes de guardas e recuperação em `main` |
+| `outerPattern`, `patternVariableDeclaration`, `patternAssignment`, `objectPattern`. Declaração de registro, atribuição de lista, objeto com nome de campo implícito e rejeição de atribuição composta | `padroes` | Testes de padrões em `main` |
+| `functionBody`, `forStatement`, `yieldStatement`, `yieldEachStatement`. Geradores assíncrono e síncrono, `await for` e rejeição de gerador com corpo de seta | `funcoes` | Testes de contexto assíncrono em `main` |
+| `listLiteral`, `setOrMapLiteral`, `forElement`, `spreadElement`, `nullAwareMapElement`. Listas tipadas, compreensão, expansão nula e entrada de mapa nula | `colecoes` | Testes de estrutura de coleções em `main` |
+| `recordLiteral`, `recordLiteralNoConst`, `recordField`. Registro unário constante e campo nomeado. A vírgula distingue registro unário de agrupamento | `registros` | Testes de estrutura de registros em `main` |
+| `compoundAssignmentOperator`, `cascade`, `conditionalExpression`, `argumentPart`. Deslocamento com atribuição, cascata nula, condicional e chamada com genéricos aninhados | `expressoes` | [Matriz de expressões](matriz-expressoes.md) |
+| `NUMBER`, `HEX_NUMBER`, `DIGITS`, `HEX_DIGITS`, `EXPONENT`. Fração sem inteiro, expoente com sinal, separadores consecutivos e rejeição de separador final | `numeros` | Testes numéricos em `main` e `verificar_unidade_combinada` |
+| `stringLiteral`, `singleLineString`, `multiLineString`. Segmentos adjacentes, string bruta e interpolação curta e por expressão | `strings` | `verificar_formas_de_interpolacao` e `verificar_interpolacoes_mistas` |
+
+O caso `fim_diretiva` verifica a inserção recuperável do ponto e vírgula
+de uma importação. A CLI e a API confirmam que a declaração seguinte
+permanece na AST.
+
+## Diferenças corrigidas
+
+- `NUMBER` permite expoente em frações sem parte inteira. O lexer passou
+  a compartilhar a leitura do expoente entre as duas formas decimais e
+  exige um dígito ao fim da sequência. O adaptador sintático reinsere
+  literais numéricos omitidos pelo lexer como posições recuperáveis. A AST
+  preserva suas faixas como operandos ou argumentos sem repetir o diagnóstico.
+- A ordem das diretivas usa a produção reconhecida depois dos metadados.
+  `@library` e `@part` continuam sendo anotações e não alteram a fase da
+  unidade. A tag de script é permitida no ramo `libraryDeclaration` e o
+  lexer reconhece a forma após espaços e comentários iniciais.
+- Palavras de diretiva antes de uma assinatura podem ser identificadores
+  embutidos de função. Já o prefixo após `as` precisa obedecer à produção
+  mais restrita `typeIdentifier`.
+
+## Unidades combinadas
+
+- A unidade válida mistura diretivas condicionais, metadados, alias de
+  registro, tipo de extensão, classe genérica, padrões com guardas, interpolação
+  e função assíncrona. Tipos e nomes sem definição exercitam a independência
+  entre análise sintática e resolução semântica. A API verifica categorias,
+  faixas, aninhamento e linhas.
+  [`unidade_valida.dart`](../tests/conformidade/unidade_valida.dart)
+- A unidade inválida combina dois literais malformados e um braço de `switch`
+  sem expressão. A API verifica dois diagnósticos léxicos e um sintático, as
+  faixas recuperadas e a preservação do braço seguinte, do retorno e da função
+  posterior. A CLI confere as linhas dos diagnósticos, o resumo e a AST.
+  [`unidade_invalida.dart`](../tests/conformidade/unidade_invalida.dart)
+
+## Cobertura pendente
+
+A matriz registra amostras por família. O inventário e a verificação
+individual de todas as alternativas da gramática ainda estão pendentes,
+incluindo as formas de literais de string delimitadas por aspas triplas,
+as variantes de declarações aumentadas e as combinações de operadores e
+seletores. O comparador opcional com o parser do SDK cobre um corpus adicional
+de expressões. [Como executar o comparador](../tools/conformidade/README.md)

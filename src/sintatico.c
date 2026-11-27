@@ -267,7 +267,12 @@ static int sondar_parametros_inicializador(Parser *p);
 static int argumentos_tipo_em_seletor(Parser *p, int exige_chamada);
 static int argumentos_tipo_em_padrao(Parser *p);
 static NoSintatico *comando(Parser *p);
-static NoSintatico *declaracao(Parser *p, const Token *dono);
+typedef enum {
+    UNIDADE_BIBLIOTECA, UNIDADE_PARTE, UNIDADE_IMPORTACAO_EXPORTACAO,
+    UNIDADE_DIRETIVA_PARTE, UNIDADE_DECLARACAO
+} ItemUnidade;
+
+static NoSintatico *declaracao(Parser *p, const Token *dono, ItemUnidade *item);
 static NoSintatico *cabecalho_for(Parser *p, NoSintatico *no);
 static size_t limite_guarda_switch(Parser *p);
 static void recuperar_caso_expressao(Parser *p);
@@ -552,11 +557,15 @@ static NoSintatico *tipo(Parser *p) {
     return tipo_com_caudas(p, 1);
 }
 
+static int numero_invalido(const Token *token) {
+    return strcmp(token->tipo, "NUMERO_INVALIDO") == 0;
+}
+
 static int literal(const Parser *p) {
     const char *s = atual(p)->tipo;
     return strcmp(s, "BOOLEANO") == 0 || strcmp(s, "NULO") == 0 ||
            strncmp(s, "INTEIRO_", 8) == 0 || strcmp(s, "REAL") == 0 ||
-           strncmp(s, "STRING_", 7) == 0;
+           strncmp(s, "STRING_", 7) == 0 || numero_invalido(atual(p));
 }
 
 static int operador_simbolo(const Parser *p) {
@@ -1041,6 +1050,9 @@ static NoSintatico *primaria(Parser *p, int permite_seta) {
     if (!entrar(p)) return folha(p, NO_RECUPERADO);
     if (strncmp(atual(p)->tipo, "STRING_", 7) == 0) {
         no = string_literal(p);
+    } else if (numero_invalido(atual(p))) {
+        no = folha(p, NO_RECUPERADO);
+        no->recuperado = 1;
     } else if (literal(p)) {
         no = folha(p, NO_LITERAL);
     } else if (aceita(p, "#")) {
@@ -1981,7 +1993,8 @@ static NoSintatico *padrao_primario(Parser *p, ContextoPadrao contexto) {
         filho(p, no, primaria(p, 0));
     } else if (aceita(p, "-") && p->posicao + 1 < p->lexico->quantidade_tokens &&
                (strncmp(p->lexico->tokens[p->posicao + 1].tipo, "INTEIRO_", 8) == 0 ||
-                strcmp(p->lexico->tokens[p->posicao + 1].tipo, "REAL") == 0)) {
+                strcmp(p->lexico->tokens[p->posicao + 1].tipo, "REAL") == 0 ||
+                numero_invalido(&p->lexico->tokens[p->posicao + 1]))) {
         filho(p, no, primaria(p, 0));
     } else if (precedencia(p) == 7 ||
                (precedencia(p) == 8 && !aceita(p, "is") && !aceita(p, "as"))) {
@@ -2037,6 +2050,8 @@ static NoSintatico *padrao_primario(Parser *p, ContextoPadrao contexto) {
             }
             else { exigir(p, "nome", no); break; }
         }
+    } else if (numero_invalido(atual(p))) {
+        filho(p, no, primaria(p, 0));
     } else if (literal(p) || nome(p) || aceita(p, "_") ||
                aceita(p, "null") || aceita(p, "true") || aceita(p, "false")) {
         filho(p, no, folha(p, literal(p) ? NO_LITERAL : NO_NOME));
@@ -2899,37 +2914,59 @@ static NoSintatico *funcao_ou_membro(Parser *p, const Token *dono) {
     return no;
 }
 
-static NoSintatico *diretiva(Parser *p) {
+static int inicia_declaracao_de_tipo(Parser *p);
+
+static int palavra_de_diretiva(const Parser *p) {
+    return aceita(p, "import") || aceita(p, "export") ||
+           aceita(p, "library") || aceita(p, "part");
+}
+
+typedef enum {
+    DIRETIVA_BIBLIOTECA, DIRETIVA_IMPORT, DIRETIVA_EXPORT,
+    DIRETIVA_PART, DIRETIVA_PART_OF, DIRETIVA_AUGMENT_LIBRARY
+} TipoDiretiva;
+
+static NoSintatico *diretiva(Parser *p, ItemUnidade *item) {
     NoSintatico *no = novo(p, NO_DIRETIVA);
-    int tipo_diretiva = 0, fase = 0, prefixo_visto = 0;
+    TipoDiretiva tipo = DIRETIVA_BIBLIOTECA;
+    int fase = 0, prefixo_visto = 0;
     int augmentada, importacao_augmentada = 0;
     while (aceita(p, "@")) filho(p, no, anotacao(p));
     augmentada = tomar(p, "augment");
-    if (tomar(p, "library")) tipo_diretiva = augmentada ? 5 : 0;
-    else if (tomar(p, "import")) tipo_diretiva = 1;
-    else if (tomar(p, "export")) tipo_diretiva = 2;
-    else if (tomar(p, "part")) tipo_diretiva = tomar(p, "of") ? 4 : 3;
+    if (tomar(p, "library")) {
+        if (augmentada) tipo = DIRETIVA_AUGMENT_LIBRARY;
+    } else if (tomar(p, "import")) tipo = DIRETIVA_IMPORT;
+    else if (tomar(p, "export")) tipo = DIRETIVA_EXPORT;
+    else if (tomar(p, "part")) tipo = tomar(p, "of") ? DIRETIVA_PART_OF : DIRETIVA_PART;
     else exigir(p, "diretiva", no);
-    if (tipo_diretiva == 1) importacao_augmentada = tomar(p, "augment");
-    if (augmentada && tipo_diretiva != 5) {
+    switch (tipo) {
+        case DIRETIVA_IMPORT: case DIRETIVA_EXPORT:
+            *item = UNIDADE_IMPORTACAO_EXPORTACAO; break;
+        case DIRETIVA_PART: *item = UNIDADE_DIRETIVA_PARTE; break;
+        case DIRETIVA_PART_OF: *item = UNIDADE_PARTE; break;
+        case DIRETIVA_BIBLIOTECA: case DIRETIVA_AUGMENT_LIBRARY:
+            *item = UNIDADE_BIBLIOTECA; break;
+    }
+    if (tipo == DIRETIVA_IMPORT) importacao_augmentada = tomar(p, "augment");
+    if (augmentada && tipo != DIRETIVA_AUGMENT_LIBRARY) {
         erro(p, "library", "augment fora de lugar");
         no->recuperado = 1;
     }
-    if (tipo_diretiva == 0 && nome(p)) {
+    if (tipo == DIRETIVA_BIBLIOTECA && nome(p)) {
         filho(p, no, folha(p, NO_NOME));
         while (tomar(p, ".")) {
             if (nome(p)) filho(p, no, folha(p, NO_NOME));
             else exigir(p, "nome", no);
         }
-    } else if (tipo_diretiva != 0 &&
+    } else if (tipo != DIRETIVA_BIBLIOTECA &&
                strncmp(atual(p)->tipo, "STRING_", 7) == 0) {
         filho(p, no, string_literal(p));
-    } else if (tipo_diretiva != 0 || !aceita(p, ";"))
-        exigir(p, tipo_diretiva == 0 ? "nome" : "URI", no);
+    } else if (tipo != DIRETIVA_BIBLIOTECA || !aceita(p, ";"))
+        exigir(p, tipo == DIRETIVA_BIBLIOTECA ? "nome" : "URI", no);
     while (!fim(p) && !aceita(p, ";")) {
         size_t antes = p->posicao;
         if (aceita(p, "if")) {
-            if ((tipo_diretiva != 1 && tipo_diretiva != 2 && tipo_diretiva != 3) ||
+            if ((tipo != DIRETIVA_IMPORT && tipo != DIRETIVA_EXPORT && tipo != DIRETIVA_PART) ||
                 importacao_augmentada || fase != 0) {
                 erro(p, "URI configuravel", "Condicao fora de lugar");
                 no->recuperado = 1;
@@ -2957,29 +2994,24 @@ static NoSintatico *diretiva(Parser *p) {
             if (strncmp(atual(p)->tipo, "STRING_", 7) == 0)
                 filho(p, no, string_literal(p));
             else exigir(p, "URI", no);
-        } else if (tomar(p, "deferred")) {
-            if (tipo_diretiva != 1 || importacao_augmentada ||
+        } else if (aceita(p, "deferred") || aceita(p, "as")) {
+            int diferido = tomar(p, "deferred");
+            if (tipo != DIRETIVA_IMPORT || importacao_augmentada ||
                 fase > 1 || prefixo_visto) {
-                erro(p, "prefixo de importacao", "deferred fora de lugar");
+                erro(p, "prefixo de importacao",
+                     diferido ? "deferred fora de lugar" : "as fora de lugar");
                 no->recuperado = 1;
             }
             fase = 1;
             prefixo_visto = 1;
             exigir(p, "as", no);
-            if (nome(p)) filho(p, no, folha(p, NO_NOME));
-            else exigir(p, "prefixo", no);
-        } else if (tomar(p, "as")) {
-            if (tipo_diretiva != 1 || importacao_augmentada ||
-                fase > 1 || prefixo_visto) {
-                erro(p, "prefixo de importacao", "as fora de lugar");
-                no->recuperado = 1;
+            if (identificador_de_tipo(p, atual(p))) filho(p, no, folha(p, NO_NOME));
+            else {
+                exigir(p, "prefixo", no);
+                if (nome(p)) consumir(p);
             }
-            fase = 1;
-            prefixo_visto = 1;
-            if (nome(p)) filho(p, no, folha(p, NO_NOME));
-            else exigir(p, "prefixo", no);
         } else if (aceita(p, "show") || aceita(p, "hide")) {
-            if ((tipo_diretiva != 1 && tipo_diretiva != 2) ||
+            if ((tipo != DIRETIVA_IMPORT && tipo != DIRETIVA_EXPORT) ||
                 importacao_augmentada) {
                 erro(p, ";", "Combinador fora de lugar");
                 no->recuperado = 1;
@@ -2993,6 +3025,10 @@ static NoSintatico *diretiva(Parser *p) {
                 else exigir(p, "nome", no);
             }
         } else {
+            if (aceita(p, "@") || aceita(p, "void") || aceita(p, "var") ||
+                aceita(p, "const") || aceita(p, "final") || aceita(p, "typedef") ||
+                palavra_de_diretiva(p) || inicia_declaracao_de_tipo(p) ||
+                possivel_tipo_declaracao(p)) break;
             erro(p, ";", "Elemento de diretiva inesperado");
             no->recuperado = 1;
             consumir(p);
@@ -3203,7 +3239,7 @@ static NoSintatico *classe(Parser *p) {
     while (!fim(p) && !aceita(p, "}")) {
         size_t antes = p->posicao;
         if (inicia_declaracao_de_tipo(p)) break;
-        filho(p, no, declaracao(p, dono));
+        filho(p, no, declaracao(p, dono, NULL));
         if (p->posicao == antes) consumir(p);
     }
     exigir(p, "}", no);
@@ -3211,18 +3247,15 @@ static NoSintatico *classe(Parser *p) {
     return no;
 }
 
-static NoSintatico *declaracao(Parser *p, const Token *dono) {
+static NoSintatico *declaracao(Parser *p, const Token *dono, ItemUnidade *item) {
     int membro = dono != NULL;
     NoSintatico *no;
     Parser q = *p;
-    if (!membro && (aceita(p, "import") || aceita(p, "export") ||
-        aceita(p, "library") || aceita(p, "part")))
-        return diretiva(p);
     pular_metadados(&q);
     while (modificador(&q) && (!aceita(&q, "mixin") || proximo(&q, "class")))
         consumir(&q);
-    if (!membro && (aceita(&q, "import") || aceita(&q, "export") ||
-        aceita(&q, "library") || aceita(&q, "part"))) return diretiva(p);
+    if (!membro && palavra_de_diretiva(&q) &&
+        !proximo(&q, "(") && !proximo(&q, "<")) return diretiva(p, item);
     if (!membro && (aceita(&q, "class") || aceita(&q, "mixin") ||
         aceita(&q, "enum") || aceita(&q, "extension")))
         return classe(p);
@@ -3586,19 +3619,61 @@ static NoSintatico *comando(Parser *p) {
     return no;
 }
 
+static int adaptar_numeros_invalidos(const ResultadoLexico *lexico,
+                                   ResultadoLexico *adaptado) {
+    size_t i, j = 0, quantidade = 0, fim_anterior = 0;
+    *adaptado = *lexico;
+    for (i = 0; i < lexico->quantidade_erros; ++i)
+        if (strcmp(lexico->erros[i].codigo, "NUMERO_INVALIDO") == 0) ++quantidade;
+    if (!quantidade) return 1;
+    if (quantidade > (size_t)-1 / sizeof(Token) - lexico->quantidade_tokens)
+        return 0;
+    adaptado->tokens = malloc((lexico->quantidade_tokens + quantidade) * sizeof(Token));
+    if (!adaptado->tokens) return 0;
+    adaptado->quantidade_tokens = 0;
+    for (i = 0; i < lexico->quantidade_tokens; ++i) {
+        const Token *token = &lexico->tokens[i];
+        while (j < lexico->quantidade_erros) {
+            const ErroLexico *e = &lexico->erros[j];
+            /* Erros numericos seguem a ordem da varredura. Outros diagnosticos
+               podem apontar para a abertura de uma string ja lida. */
+            if (strcmp(e->codigo, "NUMERO_INVALIDO") != 0) {
+                ++j;
+                continue;
+            }
+            if (e->inicio >= token->inicio) break;
+            ++j;
+            /* Uma STRING_INCOMPLETA pode ja cobrir a interpolacao descartada. */
+            if (e->inicio >= fim_anterior && e->tamanho <= token->inicio - e->inicio)
+                adaptado->tokens[adaptado->quantidade_tokens++] =
+                    (Token){"NUMERO_INVALIDO", e->inicio, e->tamanho, e->linha};
+        }
+        adaptado->tokens[adaptado->quantidade_tokens++] = *token;
+        fim_anterior = token->inicio + token->tamanho;
+    }
+    return 1;
+}
+
 int analisar_sintatico(const unsigned char *entrada, size_t tamanho,
                       const ResultadoLexico *lexico, ResultadoSintatico *resultado) {
     Parser *p;
+    ResultadoLexico adaptado;
     size_t i;
-    int fase = 0, cabecalho_visto = 0;
+    ItemUnidade fase = UNIDADE_BIBLIOTECA;
+    int cabecalho_visto = 0;
+    const Token *script = NULL;
     if (!resultado || !lexico || !lexico->quantidade_tokens ||
         (!entrada && tamanho)) return 0;
     memset(resultado, 0, sizeof(*resultado));
     p = calloc(1, sizeof(*p));
     if (!p) return 0;
+    if (!adaptar_numeros_invalidos(lexico, &adaptado)) {
+        free(p);
+        return 0;
+    }
     p->entrada = entrada;
     p->tamanho = tamanho;
-    p->lexico = lexico;
+    p->lexico = &adaptado;
     p->resultado = resultado;
     p->cache_guardas_compartilhado = &p->cache_guardas;
     p->cache_condicionais_compartilhado = &p->cache_condicionais;
@@ -3613,19 +3688,23 @@ int analisar_sintatico(const unsigned char *entrada, size_t tamanho,
         free(p->cache_guardas);
         free(p->cache_condicionais);
         free(resultado->erros);
+        if (adaptado.tokens != lexico->tokens) free(adaptado.tokens);
         memset(resultado, 0, sizeof(*resultado));
         free(p);
         return 0;
     }
-    for (i = lexico->quantidade_tokens; i > 0; --i) {
-        if (igual_token(p, &lexico->tokens[i - 1], ":")) {
+    for (i = adaptado.quantidade_tokens; i > 0; --i) {
+        if (igual_token(p, &adaptado.tokens[i - 1], ":")) {
             p->ultimo_dois_pontos = i - 1;
             break;
         }
     }
     resultado->valido = lexico->quantidade_erros == 0;
-    while (strcmp(atual(p)->tipo, "BOM") == 0 ||
-           strcmp(atual(p)->tipo, "SCRIPT_TAG") == 0) consumir(p);
+    if (strcmp(atual(p)->tipo, "BOM") == 0) consumir(p);
+    if (strcmp(atual(p)->tipo, "SCRIPT_TAG") == 0) {
+        script = atual(p);
+        consumir(p);
+    }
     resultado->raiz = novo(p, NO_UNIDADE);
     resultado->raiz->inicio = 0;
     resultado->raiz->fim = tamanho;
@@ -3634,40 +3713,31 @@ int analisar_sintatico(const unsigned char *entrada, size_t tamanho,
     while (!fim(p)) {
         size_t antes = p->posicao;
         const Token *inicio = atual(p);
-        NoSintatico *no = declaracao(p, 0);
-        if (no->tipo == NO_DIRETIVA) {
-            int nivel = 2, cabecalho = 0;
-            for (i = antes; i < p->posicao; ++i) {
-                const Token *t = &lexico->tokens[i];
-                if (igual_token(p, t, "library")) {
-                    nivel = 0; cabecalho = 1; break;
-                }
-                if (igual_token(p, t, "import") || igual_token(p, t, "export")) {
-                    nivel = 1; break;
-                }
-                if (igual_token(p, t, "part")) {
-                    nivel = 2;
-                    if (i + 1 < p->posicao &&
-                        igual_token(p, &lexico->tokens[i + 1], "of")) {
-                        nivel = 0; cabecalho = 1;
-                    }
-                    break;
-                }
-            }
-            if (nivel < fase || (cabecalho && cabecalho_visto)) {
+        ItemUnidade item = UNIDADE_DECLARACAO;
+        NoSintatico *no = declaracao(p, NULL, &item);
+        if (item != UNIDADE_DECLARACAO) {
+            int cabecalho = item == UNIDADE_BIBLIOTECA || item == UNIDADE_PARTE;
+            if (item < fase || (cabecalho && cabecalho_visto)) {
                 erro_em(p, inicio, "ordem de diretivas",
                         "Diretiva fora de ordem");
                 no->recuperado = 1;
             }
+            if (item == UNIDADE_PARTE && script && fase == UNIDADE_BIBLIOTECA &&
+                !cabecalho_visto) {
+                erro_em(p, script, "unidade de biblioteca",
+                        "Tag de script em unidade part of");
+                no->recuperado = 1;
+            }
             if (cabecalho) cabecalho_visto = 1;
-            if (nivel > fase) fase = nivel;
-        } else fase = 3;
+        }
+        if (item > fase) fase = item;
         filho(p, resultado->raiz, no);
         if (p->posicao == antes && !fim(p)) consumir(p);
     }
     free(p->alocados);
     free(p->cache_guardas);
     free(p->cache_condicionais);
+    if (adaptado.tokens != lexico->tokens) free(adaptado.tokens);
     free(p);
     return 1;
 }

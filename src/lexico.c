@@ -81,17 +81,23 @@ static void numero(Scanner *a) {
     size_t ini = a->p, linha = a->linha;
     const char *tipo = "INTEIRO_DECIMAL";
     int invalido = 0;
-    if (atual(a) == '.') { avancar(a); digitos(a, 0); tipo = "REAL"; }
-    else if (atual(a) == '0' && (proximo(a) == 'x' || proximo(a) == 'X')) {
+    if (atual(a) == '0' && (proximo(a) == 'x' || proximo(a) == 'X')) {
         avancar(a); avancar(a);
         if (!hex(atual(a))) invalido = 1;
         else { digitos(a, 1); if (!ultimo_digito(a, 1)) invalido = 1; }
         tipo = "INTEIRO_HEXADECIMAL";
         if (idn(atual(a))) invalido = 1;
     } else {
+        int com_ponto = atual(a) == '.';
+        if (com_ponto) { avancar(a); tipo = "REAL"; }
         digitos(a, 0);
         if (!ultimo_digito(a, 0)) invalido = 1;
-        if (atual(a) == '.' && dig(proximo(a))) { avancar(a); digitos(a, 0); tipo = "REAL"; if (!ultimo_digito(a, 0)) invalido = 1; }
+        if (!com_ponto && atual(a) == '.' && dig(proximo(a))) {
+            avancar(a);
+            digitos(a, 0);
+            tipo = "REAL";
+            if (!ultimo_digito(a, 0)) invalido = 1;
+        }
         if (atual(a) == 'e' || atual(a) == 'E') {
             avancar(a); if (atual(a) == '+' || atual(a) == '-') avancar(a);
             if (!dig(atual(a))) invalido = 1;
@@ -298,17 +304,31 @@ static void elemento(Scanner *a) {
     else avancar(a);
     erro(a,"CARACTERE_INVALIDO","Caractere nao reconhecido",ini,linha);
 }
+static int tag_de_script(Scanner *a) {
+    size_t ini = a->p, linha = a->linha;
+    if (!em(a, ini, "#!")) return 0;
+    while (a->p < a->n && atual(a) != '\r' && atual(a) != '\n') avancar(a);
+    if (a->p == a->n) {
+        a->p = ini;
+        return 0;
+    }
+    avancar(a);
+    if (a->s[a->p - 1] == '\r' && atual(a) == '\n') avancar(a);
+    token(a, "SCRIPT_TAG", ini, linha);
+    return 1;
+}
+
 int analisar_lexico(const unsigned char *entrada, size_t tamanho, ResultadoLexico *resultado) {
     Scanner a={entrada,tamanho,0,1,resultado,0};
+    size_t tokens_preambulo;
     memset(resultado,0,sizeof(*resultado));
     if (em(&a,0,"\xef\xbb\xbf")) { avancar(&a); avancar(&a); avancar(&a); token(&a,"BOM",0,1); }
-    if (em(&a,a.p,"#!")) {
-        size_t ini=a.p, linha=a.linha;
-        while (a.p<a.n && atual(&a)!='\r' && atual(&a)!='\n') avancar(&a);
-        if (a.p<a.n) { avancar(&a); if (a.p<a.n && a.s[a.p-1]=='\r' && atual(&a)=='\n') avancar(&a); token(&a,"SCRIPT_TAG",ini,linha); }
-        else { a.p=ini; a.linha=linha; }
+    tokens_preambulo = resultado->quantidade_tokens;
+    while (a.p<a.n && !a.falhou) {
+        if (resultado->quantidade_tokens == tokens_preambulo &&
+            !resultado->quantidade_erros && tag_de_script(&a)) continue;
+        elemento(&a);
     }
-    while (a.p<a.n && !a.falhou) elemento(&a);
     if (!a.falhou) token(&a,"EOF",a.p,a.linha);
     if (a.falhou) { liberar_resultado_lexico(resultado); return 0; }
     return 1;

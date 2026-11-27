@@ -1535,7 +1535,95 @@ static void verificar_funcoes_assincronas_e_geradoras(void) {
     liberar_resultado_lexico(&lexico);
 }
 
-int main(void) {
+static void verificar_faixas_unidade(const NoSintatico *no, const char *fonte,
+                                    int valido) {
+    size_t i, linha = 1;
+    VERIFICAR(no->inicio <= no->fim && no->fim <= strlen(fonte));
+    VERIFICAR(!valido || !no->recuperado);
+    for (i = 0; i < no->inicio; ++i)
+        if (fonte[i] == '\n') ++linha;
+    VERIFICAR(no->linha == linha);
+    if (no->operador_inicio || no->operador_fim) {
+        VERIFICAR(no->inicio <= no->operador_inicio);
+        VERIFICAR(no->operador_inicio < no->operador_fim);
+        VERIFICAR(no->operador_fim <= no->fim);
+    }
+    for (i = 0; i < no->quantidade_filhos; ++i) {
+        const NoSintatico *filho = no->filhos[i];
+        VERIFICAR(no->inicio <= filho->inicio && filho->fim <= no->fim);
+        verificar_faixas_unidade(filho, fonte, valido);
+    }
+}
+
+static void verificar_trecho(const NoSintatico *raiz, const char *fonte,
+                            TipoNoSintatico tipo, const char *trecho) {
+    const char *inicio = strstr(fonte, trecho);
+    const NoSintatico *no;
+    VERIFICAR(inicio);
+    no = procurar_faixa(raiz, tipo, (size_t)(inicio - fonte),
+                        (size_t)(inicio - fonte) + strlen(trecho));
+    VERIFICAR(no && !no->recuperado);
+}
+
+static void verificar_unidade_combinada(const char *caminho, int valido) {
+    char fonte[2048];
+    FILE *arquivo = fopen(caminho, "rb");
+    size_t tamanho;
+    ResultadoLexico lexico;
+    ResultadoSintatico sintatico;
+    VERIFICAR(arquivo);
+    tamanho = fread(fonte, 1, sizeof(fonte) - 1, arquivo);
+    VERIFICAR(feof(arquivo) && !ferror(arquivo));
+    fclose(arquivo);
+    fonte[tamanho] = 0;
+    VERIFICAR(analisar_lexico((const unsigned char *)fonte, tamanho, &lexico));
+    VERIFICAR(analisar_sintatico((const unsigned char *)fonte, tamanho, &lexico, &sintatico));
+    VERIFICAR(sintatico.valido == valido && sintatico.raiz->recuperado == !valido);
+    VERIFICAR(sintatico.raiz->tipo == NO_UNIDADE);
+    VERIFICAR(sintatico.raiz->inicio == 0 && sintatico.raiz->fim == tamanho);
+    verificar_faixas_unidade(sintatico.raiz, fonte, valido);
+    verificar_trecho(sintatico.raiz, fonte, NO_TIPO, "(Missing, {Other label})");
+    if (valido) {
+        VERIFICAR(lexico.quantidade_erros == 0 && sintatico.quantidade_erros == 0);
+        VERIFICAR(contar_tipo(sintatico.raiz, NO_DIRETIVA) == 4);
+        VERIFICAR(contar_tipo(sintatico.raiz, NO_EXTENSAO_TIPO) == 1);
+        VERIFICAR(contar_tipo(sintatico.raiz, NO_CONSTRUTOR) == 1);
+        VERIFICAR(contar_tipo(sintatico.raiz, NO_COLECAO) == 2);
+        VERIFICAR(contar_tipo(sintatico.raiz, NO_SWITCH) == 1);
+        verificar_trecho(sintatico.raiz, fonte, NO_INTERPOLACAO, "${x.method<Other>(y)}");
+        verificar_trecho(sintatico.raiz, fonte, NO_OPERACAO, "await prefix.load(mapped)");
+        verificar_trecho(sintatico.raiz, fonte, NO_TIPO, "Map<Missing, List<Other>>");
+        verificar_trecho(sintatico.raiz, fonte, NO_OPERACAO, "incompatible >> count");
+    } else {
+        const NoSintatico *numero;
+        size_t inicio;
+        VERIFICAR(lexico.quantidade_erros == 2);
+        VERIFICAR(strcmp(lexico.erros[0].codigo, "NUMERO_INVALIDO") == 0);
+        VERIFICAR(lexico.erros[0].linha == 6 && lexico.erros[0].tamanho == 3);
+        VERIFICAR(sintatico.quantidade_erros == 1 && sintatico.erros[0].linha == 8);
+        inicio = lexico.erros[0].inicio;
+        numero = procurar_faixa(sintatico.raiz, NO_RECUPERADO, inicio, inicio + 3);
+        VERIFICAR(numero && numero->recuperado);
+        inicio = lexico.erros[1].inicio;
+        numero = procurar_faixa(sintatico.raiz, NO_RECUPERADO, inicio, inicio + 2);
+        VERIFICAR(numero && numero->recuperado);
+        VERIFICAR(sintatico.raiz->quantidade_filhos == 5);
+        VERIFICAR(sintatico.raiz->filhos[3]->tipo == NO_FUNCAO);
+        VERIFICAR(sintatico.raiz->filhos[3]->recuperado);
+        verificar_trecho(sintatico.raiz, fonte, NO_GUARDA, "when x is Missing");
+        verificar_trecho(sintatico.raiz, fonte, NO_INTERPOLACAO, "${await unknown()}");
+        verificar_trecho(sintatico.raiz, fonte, NO_RETORNO, "return result;");
+        verificar_trecho(sintatico.raiz, fonte, NO_FUNCAO, "void preserved() {}");
+    }
+    liberar_resultado_sintatico(&sintatico);
+    liberar_resultado_lexico(&lexico);
+}
+
+int main(int argc, char **argv) {
+    if (argc == 3) {
+        verificar_unidade_combinada(argv[1], 1);
+        verificar_unidade_combinada(argv[2], 0);
+    }
     verificar_funcoes_assincronas_e_geradoras();
     verificar_contextos_de_padroes();
     verificar_comandos_no_corpo();
@@ -1915,6 +2003,16 @@ int main(void) {
     verificar_membros_estruturados();
     verificar_recuperacao_entre_tipos();
     verificar("", 1, 0, 0, 0);
+    verificar("var n = .1__2e-3__4; void ok() {}", 1, 0, 1, 0);
+    verificar("var n = .1_; void ok() {}", 0, 0, 1, 1);
+    verificar("#!/bin/dart\npart of 'a.dart'; void ok() {}", 0, 1, 1, 1);
+    verificar("\xef\xbb\xbf\n/* cabecalho */\n#!/bin/dart\nvoid ok() {}", 1, 0, 1, 0);
+    verificar("library a; @library import 'b.dart'; void ok() {}", 1, 0, 1, 0);
+    verificar("part 'a.dart'; @part import 'b.dart'; void ok() {}", 0, 1, 1, 1);
+    verificar("import() {} @library export<T>() {} part() {}", 1, 0, 3, 0);
+    verificar("import 'a.dart' as get; void ok() {}", 0, 1, 1, 1);
+    verificar("import 'a.dart'\nvoid ok() {}", 0, 1, 1, 1);
+    verificar_familia("import 'a.dart'\nint n = 0; void ok() {}", 0, NO_VARIAVEL);
     verificar("void main() {}", 1, 0, 1, 0);
     verificar("main() { return; }", 1, 0, 1, 0);
     verificar("void a() {} void b() {}", 1, 0, 2, 0);

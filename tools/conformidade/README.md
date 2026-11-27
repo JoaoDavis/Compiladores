@@ -25,3 +25,17 @@ Antes de gerar o parser, confira que o hash Git da gramática é
 `d4a7f9dfd0cb797a37e364c768101236f0d0e0bc`. O programa imprime cada caso em
 que as respostas diferem e a quantidade total de casos comparados. O corpus é
 uma amostra versionada: ausência de divergências não prova cobertura integral.
+
+Para comparar também os pares da [matriz de unidades](../../docs/matriz-dart-3.6.md),
+use as mesmas classes Java geradas acima e indique seus caminhos ao executar a
+suíte da CLI. Ajuste `build/issue12` para o diretório configurado com CMake.
+
+```powershell
+$env:DART_GRAMATICA_CLASSPATH = "$PWD/build/antlr-4.9.3-complete.jar;$PWD/build/antlr-dart"
+ctest --test-dir build/issue12 -R sintatico_cli --output-on-failure
+Remove-Item Env:DART_GRAMATICA_CLASSPATH
+```
+
+O teste compara a aceitação ou rejeição de cada unidade com o parser da
+gramática. As verificações de AST e recuperação continuam sendo feitas pela
+CLI e pela API do projeto.
