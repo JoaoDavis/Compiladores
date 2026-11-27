@@ -128,6 +128,33 @@ targets = ['a', 'a.b', 'a?.b', 'a[i]', 'a?[i]', 'f().x', '(a).x', 'super.x',
 expressions += [prefix + target + suffix for target in targets
                 for prefix, suffix in [('', '++'), ('', '--'), ('++', ''), ('--', ''),
                                        ('', ' = b'), ('', ' += b'), ('', ' ??= b')]]
+list_branches = ['[i]', '[i,j]', '[...i]', '[i ? j : k]', '<T>[]']
+branch_suffixes = ['', ' + x?[0]', ' is T?', ' ? [x] : y', ' ?? x?[0]']
+expressions += [form.format(branch + suffix) for branch in list_branches
+                for suffix in branch_suffixes
+                for form in ['a ? {} : z', 'a ? b : c ? {} : z',
+                             'a ? b ? {} : z : v', '{{a?{} : z}}']]
+expressions += [left + ' ? [a] : b'
+                for left in ['a++', '++a', 'a is T', 'a as T', 'a is T?',
+                             '-super', '~super', 'f<T>', 'A.B.C', 'A?.B']]
+expressions += ['flag ? a?[i] : b ? [c, d] : e', 'a is T?<T>', 'a is T ? <T>[] : b',
+                '-super && b', '~super ?? b', '-super ..x', '~super ?..x']
+expressions += ['a ? ' + branch + ' : z'
+                for branch in ['[i] + f<T,U>', '[i] is T? && b', '[i] is T? ?? b',
+                               '[i] is T? == b', '[] + a?[0]', '[?a] + b?[0]',
+                               '[a:b] + c?[0]', 'b ? [i] : c?[j]',
+                               'switch (v) { _ => b ? [i] : c }',
+                               '() { var y = b ? [i] : c; }']]
+expressions += ['{a?[b]: ?c}', '{?a?[b]: ?c}', '[a?[b]: ?c]',
+                'flag ? {a?[b]: ?c} : d']
+expressions += ['obj..' + receiver + tail
+                for receiver in ['x', 'x.y', '[i]', 'f()', 'x<T>', 'x!', 'x?.y', 'x?[i]']
+                for tail in ['.new', '.new()', '!.x', '.x', ' = v', ' += v',
+                             '..y', '?[i]', '!', '<T>', '()', '++']]
+expressions += [prefix + designation + '()' for prefix in ['new ', 'const ']
+                for designation in ['p.C.new', 'A.B.C.D', 'C?', '(int, int)',
+                                    'int Function()', 'void', 'dynamic',
+                                    'A<T>.B', 'A<T>.B.C', 'A.B<T>.C', 'A.B.C<T>']]
 data = '\n'.join(expressions) + '\n'
 reference = subprocess.run(['java', '-cp', 'build/antlr-dart;build/antlr-4.9.3-complete.jar', 'ProbeLote'],
                            input=data, capture_output=True, text=True, encoding='utf-8', errors='replace', check=True)

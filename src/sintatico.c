@@ -6,6 +6,15 @@
 #include <setjmp.h>
 
 typedef struct {
+    size_t limite_guarda;
+    size_t separadores;
+    unsigned condicionais;
+    unsigned profundidade;
+    int contexto_async;
+    int resultado;
+} DecisaoCondicional;
+
+typedef struct {
     const unsigned char *entrada;
     size_t tamanho;
     const ResultadoLexico *lexico;
@@ -18,6 +27,11 @@ typedef struct {
     int tipo_em_expressao;
     unsigned profundidade_tipo;
     int sem_cascata;
+    unsigned condicionais_sem_dois_pontos;
+    size_t ultimo_dois_pontos;
+    unsigned profundidade_sonda_condicional;
+    DecisaoCondicional *cache_condicionais;
+    DecisaoCondicional **cache_condicionais_compartilhado;
     int super_unario;
     int contexto_async;
     size_t seta_limite;
@@ -213,10 +227,13 @@ static int entrar(Parser *p) {
 static NoSintatico *expressao(Parser *p, int min_prec);
 static NoSintatico *expressao_embutida(Parser *p) {
     int anterior = p->sem_cascata;
+    unsigned condicionais = p->condicionais_sem_dois_pontos;
     NoSintatico *no;
     p->sem_cascata = 0;
+    p->condicionais_sem_dois_pontos = 0;
     no = expressao(p, 1);
     p->sem_cascata = anterior;
+    p->condicionais_sem_dois_pontos = condicionais;
     return no;
 }
 static NoSintatico *tipo(Parser *p);
@@ -226,6 +243,7 @@ static int inicia_padrao_objeto(Parser *p, size_t *abertura);
 static NoSintatico *parametros(Parser *p);
 static int possivel_tipo(Parser *p);
 static int argumentos_tipo_em_seletor(Parser *p, int parametros);
+static int argumentos_tipo_em_padrao(Parser *p);
 static NoSintatico *comando(Parser *p);
 static NoSintatico *declaracao(Parser *p, int membro);
 static NoSintatico *cabecalho_for(Parser *p, NoSintatico *no);
@@ -370,6 +388,7 @@ static int interrogacao_de_tipo(Parser *p) {
     if (!aceita(p, "?")) return 0;
     if (!p->tipo_em_expressao || p->profundidade_tipo > 1) return 1;
     consumir(&seguinte);
+    if (aceita(&seguinte, "<") && argumentos_tipo_em_padrao(&seguinte)) return 0;
     prec = precedencia(&seguinte);
     return aceita(&seguinte, "Function") ||
            fim(&seguinte) || aceita(&seguinte, ")") || aceita(&seguinte, ";") ||
@@ -778,6 +797,48 @@ static void campo_registro(Parser *p, NoSintatico *registro) {
     } else filho(p, registro, expressao_embutida(p));
 }
 
+static int nome_tipo_designacao(Parser *p) {
+    if (aceita(p, "await") || aceita(p, "yield")) return nome(p);
+    return inicia_nome_tipo(p) && !aceita(p, "void") && !aceita(p, "Function");
+}
+
+static void designacao_construtor(Parser *p, NoSintatico *chamada) {
+    NoSintatico *designacao = novo(p, NO_TIPO);
+    int segmentos = 1;
+    int pode_qualificar = 1;
+    int tem_argumentos_tipo;
+    if (nome_tipo_designacao(p))
+        filho(p, designacao, folha(p, NO_NOME));
+    else {
+        erro(p, "nome de tipo", "Designacao de construtor esperada");
+        designacao->recuperado = 1;
+    }
+    while (tomar(p, ".")) {
+        if (++segmentos > 3 || !pode_qualificar) {
+            erro(p, "argumentos", "Qualificacao de construtor invalida");
+            designacao->recuperado = 1;
+        }
+        pode_qualificar = nome_tipo_designacao(p);
+        if (nome(p) || aceita(p, "new"))
+            filho(p, designacao, folha(p, NO_NOME));
+        else exigir(p, "nome", designacao);
+    }
+    tem_argumentos_tipo = aceita(p, "<");
+    if (tem_argumentos_tipo) {
+        if (segmentos > 2 || !pode_qualificar) {
+            erro(p, "nome de tipo", "Argumentos de tipo antes do nome do construtor");
+            designacao->recuperado = 1;
+        }
+        filho(p, designacao, lista_tipos_com_limites(p, "<", ">", 0));
+    }
+    encerrar(p, designacao);
+    filho(p, chamada, designacao);
+    if (tem_argumentos_tipo && tomar(p, ".")) {
+        if (nome(p) || aceita(p, "new")) filho(p, chamada, folha(p, NO_NOME));
+        else exigir(p, "nome", chamada);
+    }
+}
+
 static NoSintatico *primaria(Parser *p) {
     NoSintatico *no;
     if (!entrar(p)) return folha(p, NO_RECUPERADO);
@@ -872,11 +933,7 @@ static NoSintatico *primaria(Parser *p) {
     } else if (aceita(p, "new") || aceita(p, "const")) {
         no = novo(p, NO_CHAMADA);
         consumir(p);
-        filho(p, no, tipo(p));
-        if (tomar(p, ".")) {
-            if (nome(p) || aceita(p, "new")) filho(p, no, folha(p, NO_NOME));
-            else exigir(p, "nome", no);
-        }
+        designacao_construtor(p, no);
         if (aceita(p, "(")) {
             marcar_operador(p, no);
             filho(p, no, argumentos(p));
@@ -887,7 +944,7 @@ static NoSintatico *primaria(Parser *p) {
         no = novo(p, NO_SWITCH);
         consumir(p);
         exigir(p, "(", no);
-        filho(p, no, expressao(p, 1));
+        filho(p, no, expressao_embutida(p));
         exigir(p, ")", no);
         exigir(p, "{", no);
         while (!fim(p) && !aceita(p, "}")) {
@@ -897,11 +954,11 @@ static NoSintatico *primaria(Parser *p) {
             if (tomar(p, "when")) {
                 size_t limite_anterior = p->seta_limite;
                 p->seta_limite = limite_guarda_switch(p);
-                filho(p, item, expressao(p, 1));
+                filho(p, item, expressao_embutida(p));
                 p->seta_limite = limite_anterior;
             }
             exigir(p, "=>", item);
-            filho(p, item, expressao(p, 1));
+            filho(p, item, expressao_embutida(p));
             encerrar(p, item);
             filho(p, no, item);
             if (!tomar(p, ",")) break;
@@ -1088,6 +1145,7 @@ static int argumentos_tipo_em_seletor(Parser *p, int parametros) {
                        igual_token(p, t, ";") || igual_token(p, t, ",") ||
                        igual_token(p, t, ")") || igual_token(p, t, "]") ||
                        igual_token(p, t, "}") || igual_token(p, t, "?") ||
+                       igual_token(p, t, ":") || igual_token(p, t, "=>") ||
                        precedencia(&seguinte) > 1) &&
                        lista_tipos_termina_em(p, i + 1, parametros);
             }
@@ -1120,7 +1178,7 @@ static int argumentos_tipo_em_padrao(Parser *p) {
 }
 
 static NoSintatico *continuar_expressao(Parser *p, NoSintatico *esq,
-                                        int min_prec);
+                                        int min_prec, int em_cascata);
 static int operador_no(const Parser *p, const NoSintatico *no,
                        const char *operador);
 
@@ -1144,7 +1202,7 @@ static NoSintatico *secao_cascata(Parser *p) {
         encerrar(p, seletor);
         return seletor;
     }
-    seletor = continuar_expressao(p, seletor, 16);
+    seletor = continuar_expressao(p, seletor, 16, 1);
     if (operador_no(p, seletor, "++") || operador_no(p, seletor, "--")) {
         erro(p, "seletor de cascata", "Incremento nao permitido em cascata");
         seletor->recuperado = 1;
@@ -1206,17 +1264,100 @@ static int no_super(const Parser *p, const NoSintatico *no) {
            memcmp(p->entrada + no->inicio, "super", 5) == 0;
 }
 
+/* O ramo com lista precisa de um separador proprio, alem dos separadores
+   reservados pelos condicionais que o envolvem. */
+static void preparar_decisoes_condicionais(Parser *p) {
+    size_t quantidade = p->lexico->quantidade_tokens;
+    size_t nivel = 0, i;
+    size_t *separadores = calloc(quantidade, sizeof(*separadores));
+    DecisaoCondicional *decisoes = calloc(quantidade, sizeof(*decisoes));
+    if (!decisoes || !separadores) {
+        free(decisoes);
+        free(separadores);
+        longjmp(p->falha_alocacao, 1);
+    }
+    for (i = quantidade; i > 0; --i) {
+        const Token *t = &p->lexico->tokens[i - 1];
+        if (igual_token(p, t, ")") || igual_token(p, t, "]") ||
+            igual_token(p, t, "}")) {
+            separadores[++nivel] = 0;
+        } else if (igual_token(p, t, "(") || igual_token(p, t, "[") ||
+                   igual_token(p, t, "{") || igual_token(p, t, "${")) {
+            if (nivel) --nivel;
+        } else if (igual_token(p, t, ";")) {
+            separadores[nivel] = 0;
+        } else if (igual_token(p, t, ":")) {
+            ++separadores[nivel];
+        } else if (igual_token(p, t, "?")) {
+            decisoes[i - 1].separadores = separadores[nivel];
+        }
+    }
+    free(separadores);
+    *p->cache_condicionais_compartilhado = decisoes;
+}
+
+static int condicional_com_lista(Parser *p) {
+    Parser *sonda;
+    ResultadoSintatico *resultado;
+    DecisaoCondicional *decisao;
+    if (p->posicao >= p->ultimo_dois_pontos ||
+        p->profundidade_sonda_condicional >= 512) return 0;
+    if (!*p->cache_condicionais_compartilhado) preparar_decisoes_condicionais(p);
+    decisao = &(*p->cache_condicionais_compartilhado)[p->posicao];
+    if (decisao->separadores <= p->condicionais_sem_dois_pontos) return 0;
+    if (decisao->resultado && decisao->limite_guarda == p->seta_limite &&
+        decisao->condicionais == p->condicionais_sem_dois_pontos &&
+        decisao->profundidade == p->profundidade &&
+        decisao->contexto_async == p->contexto_async)
+        return decisao->resultado > 0;
+    sonda = malloc(sizeof(*sonda));
+    resultado = calloc(1, sizeof(*resultado));
+    if (!sonda || !resultado) {
+        free(sonda);
+        free(resultado);
+        longjmp(p->falha_alocacao, 1);
+    }
+    *sonda = *p;
+    sonda->resultado = resultado;
+    sonda->alocados = NULL;
+    sonda->quantidade_alocados = sonda->capacidade_alocados = 0;
+    if (setjmp(sonda->falha_alocacao)) {
+        liberar_sonda(sonda, resultado);
+        longjmp(p->falha_alocacao, 1);
+    }
+    ++sonda->profundidade_sonda_condicional;
+    consumir(sonda);
+    ++sonda->sem_cascata;
+    ++sonda->condicionais_sem_dois_pontos;
+    do {
+        expressao(sonda, 1);
+        if (resultado->quantidade_erros || !tomar(sonda, ":")) break;
+        --sonda->condicionais_sem_dois_pontos;
+    } while (sonda->condicionais_sem_dois_pontos);
+    int valido = sonda->condicionais_sem_dois_pontos == 0 && !aceita(sonda, "?");
+    liberar_sonda(sonda, resultado);
+    decisao->limite_guarda = p->seta_limite;
+    decisao->condicionais = p->condicionais_sem_dois_pontos;
+    decisao->profundidade = p->profundidade;
+    decisao->contexto_async = p->contexto_async;
+    decisao->resultado = valido ? 1 : -1;
+    return valido;
+}
+
 static NoSintatico *continuar_expressao(Parser *p, NoSintatico *esq,
-                                        int min_prec) {
+                                        int min_prec, int em_cascata) {
     if (!esq) return NULL;
     for (;;) {
         int prec;
+        int indice_nulo = aceita(p, "?") && proximo(p, "[") &&
+                          (em_cascata || !condicional_com_lista(p));
         NoSintatico *no;
         if (no_super(p, esq) && !esq->recuperado &&
-            (aceita(p, "?.") || aceita(p, "?") || aceita(p, "!") ||
-             aceita(p, "++") || aceita(p, "--") || aceita(p, "..") ||
-             aceita(p, "?..") || aceita(p, "is") || aceita(p, "as") ||
-             (precedencia(p) > 0 && precedencia(p) < 7))) {
+            (aceita(p, "?.") || indice_nulo || aceita(p, "!") ||
+             aceita(p, "++") || aceita(p, "--") ||
+             (min_prec <= 3 && (aceita(p, "?") || aceita(p, "..") || aceita(p, "?.."))) ||
+             (min_prec <= 8 && (aceita(p, "is") || aceita(p, "as"))) ||
+             (precedencia(p) >= min_prec && precedencia(p) < 7))) {
             erro(p, "seletor ou operador de super", "Uso invalido de super");
             esq->recuperado = 1;
         }
@@ -1224,10 +1365,11 @@ static NoSintatico *continuar_expressao(Parser *p, NoSintatico *esq,
             !aceita(p, "?..")) break;
         if ((operador_no(p, esq, "++") || operador_no(p, esq, "--")) &&
             (aceita(p, ".") || aceita(p, "?.") || aceita(p, "[") ||
-             (aceita(p, "?") && proximo(p, "[")) || aceita(p, "(") ||
+             indice_nulo || aceita(p, "(") ||
              aceita(p, "!") || aceita(p, "++") || aceita(p, "--"))) break;
         if (aceita(p, "<") && 16 >= min_prec &&
             !operador_no(p, esq, "++") && !operador_no(p, esq, "--") &&
+            !operacao_nao_associativa(p, esq, 8) &&
             argumentos_tipo_em_seletor(p, 0)) {
             no = novo(p, NO_ACESSO);
             no->inicio = esq->inicio; no->linha = esq->linha;
@@ -1256,15 +1398,15 @@ static NoSintatico *continuar_expressao(Parser *p, NoSintatico *esq,
             filho(p, no, esq);
             marcar_operador(p, no);
             consumir(p);
-            if (aceita(p, "new") && !seletor_nulo && !nome_tipo_construtor(p, esq)) {
+            if (aceita(p, "new") && !seletor_nulo &&
+                (em_cascata || !nome_tipo_construtor(p, esq))) {
                 erro(p, "nome de tipo", "Construtor exige nome de tipo");
                 no->recuperado = 1;
             }
             if (nome(p) || (!seletor_nulo && aceita(p, "new")))
                 filho(p, no, folha(p, NO_NOME));
             else exigir(p, "membro", no);
-        } else if ((aceita(p, "[") ||
-                    (aceita(p, "?") && proximo(p, "["))) && 16 >= min_prec) {
+        } else if ((aceita(p, "[") || indice_nulo) && 16 >= min_prec) {
             no = novo(p, NO_ACESSO);
             no->inicio = esq->inicio; no->linha = esq->linha;
             filho(p, no, esq);
@@ -1292,7 +1434,9 @@ static NoSintatico *continuar_expressao(Parser *p, NoSintatico *esq,
             marcar_operador(p, no);
             consumir(p);
             ++p->sem_cascata;
+            ++p->condicionais_sem_dois_pontos;
             filho(p, no, expressao(p, 1));
+            --p->condicionais_sem_dois_pontos;
             --p->sem_cascata;
             exigir(p, ":", no);
             ++p->sem_cascata;
@@ -1343,7 +1487,7 @@ static NoSintatico *continuar_expressao(Parser *p, NoSintatico *esq,
                 if (precedencia(p) > 8 || aceita(p, "(") || aceita(p, "[") ||
                     aceita(p, ".") || aceita(p, "?.") ||
                     aceita(p, "!") || aceita(p, "++") || aceita(p, "--") ||
-                    (aceita(p, "?") && proximo(p, "["))) {
+                    (aceita(p, "?") && proximo(p, "[") && !condicional_com_lista(p))) {
                     erro(p, "operador de precedencia inferior", "Operador apos teste ou conversao de tipo");
                     no->recuperado = 1;
                 }
@@ -1412,7 +1556,7 @@ static NoSintatico *expressao(Parser *p, int min_prec) {
         erro(p, "expressao entre parenteses", "Throw nao permitido neste operando");
     no = primaria(p);
     if (throw_invalido && no) no->recuperado = 1;
-    no = continuar_expressao(p, no, min_prec);
+    no = continuar_expressao(p, no, min_prec, 0);
     if (!permite_super && no_super(p, no)) {
         erro(p, "seletor ou operador", "Super isolado nao e uma expressao");
         no->recuperado = 1;
@@ -2230,6 +2374,10 @@ static NoSintatico *comando(Parser *p) {
         consumir(p);
         filho(p, no, comando(p));
     } else if (tomar(p, "{")) {
+        unsigned condicionais = p->condicionais_sem_dois_pontos;
+        int sem_cascata = p->sem_cascata;
+        p->condicionais_sem_dois_pontos = 0;
+        p->sem_cascata = 0;
         no = novo(p, NO_BLOCO);
         /* O intervalo do bloco inclui a chave de abertura. */
         if (p->posicao) {
@@ -2243,6 +2391,8 @@ static NoSintatico *comando(Parser *p) {
             if (p->posicao == antes) consumir(p);
         }
         exigir(p, "}", no);
+        p->condicionais_sem_dois_pontos = condicionais;
+        p->sem_cascata = sem_cascata;
     } else if (tomar(p, "if")) {
         no = novo(p, NO_IF);
         exigir(p, "(", no);
@@ -2386,6 +2536,7 @@ int analisar_sintatico(const unsigned char *entrada, size_t tamanho,
     p->lexico = lexico;
     p->resultado = resultado;
     p->cache_guardas_compartilhado = &p->cache_guardas;
+    p->cache_condicionais_compartilhado = &p->cache_condicionais;
     if (setjmp(p->falha_alocacao)) {
         for (i = 0; i < p->quantidade_alocados; ++i) {
             if (p->alocados[i]) {
@@ -2395,10 +2546,17 @@ int analisar_sintatico(const unsigned char *entrada, size_t tamanho,
         }
         free(p->alocados);
         free(p->cache_guardas);
+        free(p->cache_condicionais);
         free(resultado->erros);
         memset(resultado, 0, sizeof(*resultado));
         free(p);
         return 0;
+    }
+    for (i = lexico->quantidade_tokens; i > 0; --i) {
+        if (igual_token(p, &lexico->tokens[i - 1], ":")) {
+            p->ultimo_dois_pontos = i - 1;
+            break;
+        }
     }
     resultado->valido = lexico->quantidade_erros == 0;
     while (strcmp(atual(p)->tipo, "BOM") == 0 ||
@@ -2444,6 +2602,7 @@ int analisar_sintatico(const unsigned char *entrada, size_t tamanho,
     }
     free(p->alocados);
     free(p->cache_guardas);
+    free(p->cache_condicionais);
     free(p);
     return 1;
 }

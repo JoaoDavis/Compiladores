@@ -10,6 +10,43 @@ foreach(expressao
         message(FATAL_ERROR "CLI rejeitou expressao valida ${expressao}: ${saida}")
     endif()
 endforeach()
+
+file(WRITE "${entrada}" [=[
+void f() {
+    var a = flag ? values?[i] : b ? [c, d] : e;
+    var b = flag ? [i, j] + values?[0] : c;
+    var c = value is T ? [i] : other;
+    var d = new p.C.new();
+    var e = -super ?? fallback;
+    var g = flag ? [i] + f<T,U> : other;
+    var h = flag ? [i] is T? ?? fallback : other;
+}
+]=])
+execute_process(COMMAND "${PROGRAMA}" "${entrada}"
+    RESULT_VARIABLE status OUTPUT_VARIABLE saida)
+if(NOT status EQUAL 0 OR NOT saida MATCHES "Nenhum erro sintatico"
+   OR NOT saida MATCHES "Resultado: sintaxe valida")
+    message(FATAL_ERROR "CLI rejeitou condicionais, construtor qualificado ou operador unario: ${saida}")
+endif()
+
+file(WRITE "${entrada}" [=[
+void f() {
+    var a = obj..x.new();
+    var b = flag ? [c, d] : e;
+    var c = new A.B.C.D();
+}
+]=])
+execute_process(COMMAND "${PROGRAMA}" "${entrada}"
+    RESULT_VARIABLE status OUTPUT_VARIABLE saida)
+string(REGEX MATCH "Linha \\| Encontrado \\| Esperado \\| Mensagem[^\r\n]*[\r\n]+(.|\n)*"
+    diagnosticos "${saida}")
+if(NOT status EQUAL 0 OR NOT saida MATCHES "2 *\\|[^\n]*Construtor exige nome de tipo"
+   OR NOT saida MATCHES "4 *\\|[^\n]*Qualificacao de construtor invalida"
+   OR diagnosticos MATCHES "\n3 *\\|"
+   OR NOT saida MATCHES "Resultado: sintaxe invalida")
+    message(FATAL_ERROR "CLI nao preservou as linhas de diagnostico e a recuperacao: ${saida}")
+endif()
+
 foreach(expressao "a.[b]" "a.this" "a?.new" "a().new" "#=" "a++.x" "a++<T>" "a..x++" "super" "super<T>" "C.new = b" "C<T>.new++" "!super" "super ?? a" "super?.a" "a is void" "a as void" "const [a] = b" "[a + b] = value" "[a as T as U] = value" "f<T,>()" "f<List<T,>>()" "<T,>[]" "a ? : c" "throw" "f(name:)" "switch (v) { _ 1 }" "new C" "() sync => 1" "() async* => 1" "(a) += b" "[a, b] += c")
     file(WRITE "${entrada}" "void f() { var x = ${expressao}; print(1); }")
     execute_process(COMMAND "${PROGRAMA}" "${entrada}" RESULT_VARIABLE status OUTPUT_VARIABLE saida)

@@ -203,6 +203,28 @@ static void verificar_condicional_associativo(void) {
     liberar_resultado_lexico(&lexico);
 }
 
+static void verificar_condicional_com_lista(void) {
+    const char *fonte = "void f() { var x = flag ? a?[i] : b ? [c, d] : e; }";
+    const char *trecho = "flag ? a?[i] : b ? [c, d] : e";
+    ResultadoLexico lexico;
+    ResultadoSintatico sintatico;
+    const NoSintatico *no;
+    size_t inicio = (size_t)(strstr(fonte, trecho) - fonte);
+    VERIFICAR(analisar_lexico((const unsigned char *)fonte, strlen(fonte), &lexico));
+    VERIFICAR(analisar_sintatico((const unsigned char *)fonte, strlen(fonte),
+                                &lexico, &sintatico));
+    VERIFICAR(sintatico.valido);
+    no = procurar_faixa(sintatico.raiz, NO_CONDICIONAL, inicio, inicio + strlen(trecho));
+    VERIFICAR(no && no->quantidade_filhos == 3);
+    VERIFICAR(no->filhos[1]->tipo == NO_ACESSO);
+    no = no->filhos[2];
+    VERIFICAR(no->tipo == NO_CONDICIONAL && no->quantidade_filhos == 3);
+    VERIFICAR(no->filhos[1]->tipo == NO_COLECAO);
+    VERIFICAR(no->filhos[1]->fim - no->filhos[1]->inicio == strlen("[c, d]"));
+    liberar_resultado_sintatico(&sintatico);
+    liberar_resultado_lexico(&lexico);
+}
+
 static void verificar_linha_interpolacao_multilinha(void) {
     const char *fonte = "void f() { var s = '''texto\n$nome'''; }";
     const char *trecho = strstr(fonte, "$nome");
@@ -1020,6 +1042,22 @@ int main(void) {
     verificar_familia("void f() { var x = const C; print(1); }", 0, NO_CHAMADA);
     verificar_familia("void f() { var x = new C(); var y = const C(); }", 1, NO_CHAMADA);
     verificar_condicional_associativo();
+    verificar_condicional_com_lista();
+    verificar_familia("void f() { var x = a ? [i, j] + b?[0] : c; }", 1, NO_CONDICIONAL);
+    verificar_familia("void f() { var x = a ? [i] is T? : c; }", 1, NO_CONDICIONAL);
+    verificar_familia("void f() { var x = a ? [i] is T? ?? b : c; }", 1, NO_CONDICIONAL);
+    verificar_familia("void f() { var x = a ? [x] + f<T,U> : b; }", 1, NO_CONDICIONAL);
+    verificar_familia("void f() { var x = a ? [] + b?[i] : c; }", 1, NO_CONDICIONAL);
+    verificar_familia("void f() { var x = a ? switch (v) { _ => b ? [i] : c } : d; }",
+                      1, NO_CONDICIONAL);
+    verificar_familia("void f() { var x = a ? () { var y = b ? [i] : c; } : d; }",
+                      1, NO_CONDICIONAL);
+    verificar_familia("void f() { var x = new p.C.new(); }", 1, NO_CHAMADA);
+    verificar_familia("void f() { var x = new A.B.C.D(); print(1); }", 0, NO_CHAMADA);
+    verificar_familia("void f() { var x = new C?(); print(1); }", 0, NO_CHAMADA);
+    verificar_familia("void f() { var x = obj..x.new(); print(1); }", 0, NO_CHAMADA);
+    verificar_expressao("void f() { var x = -super ?? b; }", "-super ?? b",
+                        NO_OPERACAO, NO_OPERACAO, NO_NOME, "??");
     verificar_expressao("void f() { a | b == c; }", "a | b == c",
                        NO_OPERACAO, NO_OPERACAO, NO_NOME, "==");
     verificar_expressao("void f() { a = b = c; }", "a = b = c",
