@@ -187,6 +187,36 @@ expressions += [form.format(operand + suffix)
                 for form in ['() => {}', 'a = {}', 'a ? b : {}', 'f({}, 2)']
                 for operand in ['a++', '(a++)']
                 for suffix in ['[0]', '.x', '!', '()', ' < b']]
+for_prefixes = ['item', 'await', 'yield', 'obj.item', '(a,b)', 'int item', 'var (a,b)',
+                'var p.Ponto<int>(:x)', 'final <int>[a]', 'int? x', 'p.T x',
+                '(int, int) x', 'int Function() x', '@A final int? x', 'late final x',
+                'late var x', 'covariant var x', 'late const x', 'var final x',
+                'var (x)?', 'var (x) as T', 'var P(x) || y', 'var item = outro', 'var a, b',
+                "var {'${foo}':x}", "@A('${f()}') var x", 'final (int,int) await',
+                'final (int,int) get', 'final (int,int) Function() x',
+                'var Function(:x)', 'final Function(:x)', 'final Function() x',
+                'final Function<T>(T) x']
+expressions += [form.format(prefix) for prefix in for_prefixes
+                for form in ['[for ({} in itens) x]', '{{for ({} in itens) x}}',
+                              '[if (ok) for ({} in itens) x else y]']]
+expressions += [form.format(pattern)
+                for pattern in ['{...}', '{...var x}', '[...var x]', '(...x,)']
+                for form in ['[if (v case {}) x]', 'switch (v) {{ {} => x }}',
+                              '[{}] = v']]
+expressions += ['switch (v) { {' + key + ': x} => x }'
+                for key in ['a = b', 'a += b', 'a..b', 'throw a', '(x) => x',
+                            'a ? [b] : c', 'a?[b]', '[a] = b', '(a:b)']]
+expressions += ['flag ? [for (var x in obj..items) x] : []',
+                'Obj()..x = [for (var x in obj..items) x]',
+                'flag ? [for (a..b; true; a..b) x] : []',
+                'flag ? [for (var a = obj..items; true;) a] : []',
+                'flag ? switch (v) { {x..y: p} => p } : z']
+expressions += ['[for (' + init + '; ok; next()) x]'
+                for init in ['@A p.T x = item', 'p.T? x = item', '(int,int) x = item',
+                             'final (int,int) x = item', 'var p.Ponto<int>(:x) = ponto',
+                             'final <int>[x] = itens', 'late final x = item',
+                             'covariant var x = item', 'obj.get()', 'late = item',
+                             'a, b', 'a +']]
 data = '\n'.join(expressions) + '\n'
 reference = subprocess.run(['java', '-cp', 'build/antlr-dart;build/antlr-4.9.3-complete.jar', 'ProbeLote'],
                            input=data, capture_output=True, text=True, encoding='utf-8', errors='replace', check=True)

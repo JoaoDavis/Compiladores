@@ -225,16 +225,20 @@ static int entrar(Parser *p) {
 }
 
 static NoSintatico *expressao(Parser *p, int min_prec);
-static NoSintatico *expressao_embutida(Parser *p) {
+static NoSintatico *expressao_delimitada(Parser *p, unsigned dois_pontos_reservados) {
     int anterior = p->sem_cascata;
     unsigned condicionais = p->condicionais_sem_dois_pontos;
     NoSintatico *no;
     p->sem_cascata = 0;
-    p->condicionais_sem_dois_pontos = 0;
+    p->condicionais_sem_dois_pontos = dois_pontos_reservados;
     no = expressao(p, 1);
     p->sem_cascata = anterior;
     p->condicionais_sem_dois_pontos = condicionais;
     return no;
+}
+
+static NoSintatico *expressao_embutida(Parser *p) {
+    return expressao_delimitada(p, 0);
 }
 static NoSintatico *tipo(Parser *p);
 static int precedencia(Parser *p);
@@ -301,10 +305,13 @@ static int parece_tipo_registro(Parser *p) {
         const Token *t = &p->lexico->tokens[i];
         if (igual_token(p, t, "(")) ++nivel;
         else if (igual_token(p, t, ")") && --nivel == 0) {
+            Parser q = *p;
             if (i + 1 < p->lexico->quantidade_tokens &&
                 igual_token(p, &p->lexico->tokens[i + 1], "?")) ++i;
-            return i + 1 < p->lexico->quantidade_tokens &&
-                   strcmp(p->lexico->tokens[i + 1].tipo, "IDENTIFICADOR") == 0;
+            q.posicao = i + 1;
+            return q.posicao < p->lexico->quantidade_tokens &&
+                   (strcmp(atual(&q)->tipo, "IDENTIFICADOR") == 0 ||
+                    aceita(&q, "Function") || (nome(&q) && proximo(&q, "in")));
         }
     }
     return 0;
@@ -1693,16 +1700,27 @@ static NoSintatico *padrao_primario(Parser *p, int permitir_sufixo) {
     if (tomar(p, "var") || tomar(p, "final")) { }
     if (aceita(p, "[") || aceita(p, "{") || aceita(p, "(")) {
         int mapa = aceita(p, "{");
-        const char *fecho = aceita(p, "[") ? "]" : aceita(p, "{") ? "}" : ")";
+        int lista = aceita(p, "[");
+        const char *fecho = lista ? "]" : mapa ? "}" : ")";
         consumir(p);
         while (!fim(p) && !aceita(p, fecho)) {
             size_t antes = p->posicao;
-            if (tomar(p, "...")) {
-                if (!aceita(p, ",") && !aceita(p, fecho))
+            if (aceita(p, "...")) {
+                if (!lista && !mapa) {
+                    erro(p, "campo de registro", "Resto invalido em padrao de registro");
+                    no->recuperado = 1;
+                }
+                consumir(p);
+                if (!aceita(p, ",") && !aceita(p, fecho)) {
+                    if (mapa) {
+                        erro(p, "virgula ou fechamento", "Resto de mapa nao admite padrao");
+                        no->recuperado = 1;
+                    }
                     filho(p, no, padrao(p));
+                }
             } else {
                 if (mapa) {
-                    filho(p, no, expressao(p, 2));
+                    filho(p, no, expressao_delimitada(p, 1));
                     exigir(p, ":", no);
                 } else if (nome(p) && proximo(p, ":")) {
                     filho(p, no, folha(p, NO_NOME));
@@ -1735,7 +1753,12 @@ static NoSintatico *padrao_primario(Parser *p, int permitir_sufixo) {
         filho(p, no, expressao(p, 9));
     } else if ((!nome_seguido_de_guarda(p) && possivel_tipo(p)) ||
                inicia_padrao_objeto(p, NULL)) {
-        filho(p, no, tipo(p));
+        if (aceita(p, "Function") && proximo(p, "(")) {
+            NoSintatico *tipo_objeto = novo(p, NO_TIPO);
+            filho(p, tipo_objeto, folha(p, NO_NOME));
+            encerrar(p, tipo_objeto);
+            filho(p, no, tipo_objeto);
+        } else filho(p, no, tipo(p));
         if (tomar(p, "(")) {
             while (!fim(p) && !aceita(p, ")")) {
                 size_t antes = p->posicao;
@@ -1967,16 +1990,31 @@ static NoSintatico *parametros(Parser *p) {
     return lista;
 }
 
+static int inicia_padrao_declarado(Parser *p, int inferido);
+
+static int possivel_tipo_declaracao(Parser *p) {
+    Parser q = *p;
+    if (identificador_de_tipo(p, atual(p)) && proximo(p, ".")) {
+        consumir(&q);
+        consumir(&q);
+    }
+    return possivel_tipo(&q) || parece_tipo_registro(&q);
+}
+
 static NoSintatico *variavel(Parser *p, int tem_tipo) {
     NoSintatico *no = novo(p, NO_VARIAVEL);
-    int constante;
+    int constante, padrao_declarado = 0;
+    while (aceita(p, "@")) filho(p, no, anotacao(p));
+    tomar(p, "covariant");
     if (tomar(p, "late")) tem_tipo = 1;
     constante = aceita(p, "const");
     if (aceita(p, "var") || aceita(p, "final") || aceita(p, "const")) {
+        int inferido = aceita(p, "var");
         consumir(p);
-        if (possivel_tipo(p)) filho(p, no, tipo(p));
+        padrao_declarado = !constante && inicia_padrao_declarado(p, inferido);
+        if (!padrao_declarado && possivel_tipo_declaracao(p)) filho(p, no, tipo(p));
     } else if (tem_tipo) filho(p, no, tipo(p));
-    if (aceita(p, "[") || aceita(p, "{") || aceita(p, "(")) {
+    if (padrao_declarado || aceita(p, "[") || aceita(p, "{") || aceita(p, "(")) {
         if (constante) {
             erro(p, "var ou final", "Padrao nao permite const");
             no->recuperado = 1;
@@ -2406,39 +2444,105 @@ static NoSintatico *declaracao(Parser *p, int membro) {
     return no;
 }
 
+static size_t separador_for_in(const Parser *p) {
+    Parser q = *p;
+    size_t nivel = 0;
+    while (!fim(&q)) {
+        if (strncmp(atual(&q)->tipo, "STRING_", 7) == 0) {
+            consumir(&q);
+            continue;
+        }
+        if (!nivel) {
+            if (aceita(&q, "in")) return q.posicao;
+            if (aceita(&q, ";")) break;
+        }
+        if (aceita(&q, "(") || aceita(&q, "[") || aceita(&q, "{") ||
+            aceita(&q, "${")) ++nivel;
+        else if (aceita(&q, ")") || aceita(&q, "]") || aceita(&q, "}")) {
+            if (!nivel) break;
+            --nivel;
+        }
+        consumir(&q);
+    }
+    return 0;
+}
+
+static int inicia_padrao_declarado(Parser *p, int inferido) {
+    size_t abertura;
+    if (aceita(p, "(")) return inferido || !parece_tipo_registro(p);
+    if (aceita(p, "[") || aceita(p, "{") || argumentos_tipo_em_padrao(p)) return 1;
+    if (!inicia_padrao_objeto(p, &abertura)) return 0;
+    if (!inferido && aceita(p, "Function")) {
+        Parser q = *p;
+        q.posicao = abertura;
+        return !parece_tipo_registro(&q);
+    }
+    return 1;
+}
+
+static void prefixo_for_in(Parser *p, NoSintatico *no, size_t separador) {
+    NoSintatico *var, *alvo = NULL;
+    if (nome(p) && proximo(p, "in")) {
+        filho(p, no, folha(p, NO_NOME));
+        return;
+    }
+    var = novo(p, NO_VARIAVEL);
+    while (aceita(p, "@")) filho(p, var, anotacao(p));
+    int covariante = tomar(p, "covariant");
+    int tardio = tomar(p, "late");
+    int inferido = tomar(p, "var");
+    int padrao_permitido = (inferido || aceita(p, "final")) && !covariante && !tardio;
+    int tipo_opcional = !inferido && (tomar(p, "final") || (!tardio && tomar(p, "const")));
+    if (padrao_permitido && inicia_padrao_declarado(p, inferido)) {
+        alvo = padrao_primario(p, 0);
+    } else {
+        if (!inferido && !(tipo_opcional && nome(p) && proximo(p, "in")) &&
+            (inicia_nome_tipo(p) || parece_tipo_registro(p)))
+            filho(p, var, tipo(p));
+        if (nome(p)) alvo = folha(p, NO_NOME);
+    }
+    filho(p, var, alvo);
+    if (p->posicao != separador || !alvo) {
+        erro(p, "identificador ou declaracao", "Variavel de for-in invalida");
+        var->recuperado = 1;
+        while (p->posicao < separador) consumir(p);
+    }
+    encerrar(p, var);
+    filho(p, no, var);
+}
+
 static NoSintatico *cabecalho_for(Parser *p, NoSintatico *no) {
     exigir(p, "(", no);
-    if (!aceita(p, ";")) {
-        if (aceita(p, "var") || aceita(p, "final") ||
-            aceita(p, "const") || possivel_tipo(p)) {
-            NoSintatico *var = novo(p, NO_VARIAVEL);
-            if (aceita(p, "var") || aceita(p, "final") ||
-                aceita(p, "const")) consumir(p);
-            if (possivel_tipo(p)) filho(p, var, tipo(p));
-            if (aceita(p, "[") || aceita(p, "{") || aceita(p, "("))
-                filho(p, var, padrao(p));
-            else if (nome(p)) filho(p, var, folha(p, NO_NOME));
-            else exigir(p, "nome", var);
-            if (tomar(p, "=")) filho(p, var, expressao(p, 1));
-            while (tomar(p, ",")) {
-                if (nome(p)) filho(p, var, folha(p, NO_NOME));
-                else exigir(p, "nome", var);
-                if (tomar(p, "=")) filho(p, var, expressao(p, 1));
-            }
-            encerrar(p, var);
-            filho(p, no, var);
-        } else filho(p, no, expressao(p, 1));
-    }
-    if (tomar(p, "in")) {
-        filho(p, no, expressao(p, 1));
+    size_t separador = separador_for_in(p);
+    if (separador) {
+        prefixo_for_in(p, no, separador);
+        exigir(p, "in", no);
+        filho(p, no, expressao_embutida(p));
         exigir(p, ")", no);
         return no;
     }
-    exigir(p, ";", no);
-    if (!aceita(p, ";")) filho(p, no, expressao(p, 1));
+    if (!aceita(p, ";")) {
+        if (aceita(p, "var") || aceita(p, "final") ||
+            aceita(p, "const") || aceita(p, "@") || possivel_tipo_declaracao(p) ||
+            ((aceita(p, "late") || aceita(p, "covariant")) &&
+             (proximo(p, "var") || proximo(p, "final") ||
+              proximo(p, "const") || proximo(p, "late")))) {
+            int cascatas = p->sem_cascata;
+            unsigned condicionais = p->condicionais_sem_dois_pontos;
+            p->sem_cascata = 0;
+            p->condicionais_sem_dois_pontos = 0;
+            filho(p, no, variavel(p, 1));
+            p->sem_cascata = cascatas;
+            p->condicionais_sem_dois_pontos = condicionais;
+        } else {
+            filho(p, no, expressao_embutida(p));
+            exigir(p, ";", no);
+        }
+    } else consumir(p);
+    if (!aceita(p, ";")) filho(p, no, expressao_embutida(p));
     exigir(p, ";", no);
     if (!aceita(p, ")")) {
-        do { filho(p, no, expressao(p, 1)); } while (tomar(p, ","));
+        do { filho(p, no, expressao_embutida(p)); } while (tomar(p, ","));
     }
     exigir(p, ")", no);
     return no;

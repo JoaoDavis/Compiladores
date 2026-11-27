@@ -853,7 +853,93 @@ static void verificar_operadores_maior_separados(void) {
                         NO_OPERACAO, NO_ACESSO, NO_NOME, ">>>");
 }
 
+static void verificar_estrutura_for_em_colecao(void) {
+    const char *fonte = "void f() {\nvar v = [for (@A final int? x in itens) x];\n}";
+    const char *trecho = "for (@A final int? x in itens) x";
+    size_t inicio = (size_t)(strstr(fonte, trecho) - fonte);
+    size_t tipo_inicio = (size_t)(strstr(fonte, "int?") - fonte);
+    size_t iteravel_inicio = (size_t)(strstr(fonte, "itens") - fonte);
+    const NoSintatico *laco, *declaracao;
+    ResultadoLexico lexico;
+    ResultadoSintatico sintatico;
+    VERIFICAR(analisar_lexico((const unsigned char *)fonte, strlen(fonte), &lexico));
+    VERIFICAR(analisar_sintatico((const unsigned char *)fonte, strlen(fonte),
+                                &lexico, &sintatico));
+    VERIFICAR(sintatico.valido);
+    laco = procurar_faixa(sintatico.raiz, NO_FOR, inicio, inicio + strlen(trecho));
+    VERIFICAR(laco && laco->linha == 2 && laco->quantidade_filhos == 3);
+    declaracao = laco->filhos[0];
+    VERIFICAR(declaracao->tipo == NO_VARIAVEL && declaracao->quantidade_filhos == 3);
+    VERIFICAR(declaracao->filhos[0]->tipo == NO_ANOTACAO);
+    VERIFICAR(procurar_faixa(declaracao, NO_TIPO, tipo_inicio, tipo_inicio + 4));
+    VERIFICAR(declaracao->filhos[2]->tipo == NO_NOME);
+    VERIFICAR(laco->filhos[1]->tipo == NO_NOME && laco->filhos[1]->inicio == iteravel_inicio);
+    VERIFICAR(laco->filhos[2]->tipo == NO_EXPRESSAO && laco->filhos[2]->fim == laco->fim);
+    liberar_resultado_sintatico(&sintatico);
+    liberar_resultado_lexico(&lexico);
+}
+
+static void verificar_recuperacao_elementos_colecao(void) {
+    const char *casos[] = {
+        "[for (obj.item in itens) item]",
+        "[for ((a,b) in itens) a]",
+        "[for (var item = outro in itens) item]",
+        "[for (var a, b in itens) a]",
+        "[for (var (x) as T in itens) x]",
+        "[for (var P(x) || y in itens) x]",
+        "[if (v case {...var x}) x]",
+        "switch (v) { (...x,) => x }"
+    };
+    size_t i;
+    for (i = 0; i < sizeof casos / sizeof casos[0]; ++i) {
+        char fonte[160];
+        const char *chamada;
+        const NoSintatico *retomada;
+        ResultadoLexico lexico;
+        ResultadoSintatico sintatico;
+        snprintf(fonte, sizeof fonte, "void f() {\nvar x = %s;\ncontinua(1);\n}", casos[i]);
+        chamada = strstr(fonte, "continua(1)");
+        VERIFICAR(analisar_lexico((const unsigned char *)fonte, strlen(fonte), &lexico));
+        VERIFICAR(analisar_sintatico((const unsigned char *)fonte, strlen(fonte),
+                                    &lexico, &sintatico));
+        VERIFICAR(!sintatico.valido && sintatico.raiz->recuperado);
+        VERIFICAR(sintatico.quantidade_erros == 1 && sintatico.erros[0].linha == 2);
+        retomada = procurar_faixa(sintatico.raiz, NO_CHAMADA,
+                                  (size_t)(chamada - fonte),
+                                  (size_t)(chamada - fonte) + strlen("continua(1)"));
+        VERIFICAR(retomada && !retomada->recuperado && retomada->linha == 3);
+        liberar_resultado_sintatico(&sintatico);
+        liberar_resultado_lexico(&lexico);
+    }
+    verificar_familia("void f() { var v = [for (final (a,b) in itens) a]; }",
+                      1, NO_PADRAO);
+    verificar_familia("void f() { var v = [for (var p.Ponto<int>(:x) in itens) x]; }",
+                      1, NO_PADRAO);
+    verificar_familia("void f() { var v = [for (final <int>[a] in itens) a]; }",
+                      1, NO_PADRAO);
+    verificar_familia("void f() { var v = [for (@A('${f()}') final (int,int) await in itens) x]; }",
+                      1, NO_INTERPOLACAO);
+    verificar_familia("void f() { var v = [for (final (int,int) Function() x in itens) x]; }",
+                      1, NO_TIPO);
+    verificar_familia("void f() { var v = [for (item in itens) item]; }",
+                      1, NO_FOR);
+    verificar_familia("void f() { var v = [for (@A p.T x = item; ok; next()) x]; }",
+                      1, NO_ANOTACAO);
+    verificar_familia("void f() { var v = [for (var p.Ponto<int>(:x) = ponto; ok; next()) x]; }",
+                      1, NO_PADRAO);
+    verificar_familia("void f() { var v = [if (x case {...}) x]; }",
+                      1, NO_PADRAO);
+    verificar_familia("void f() { var v = [if (x case [...var y]) y]; }",
+                      1, NO_PADRAO);
+    verificar_expressao("void f() { var v = switch (val) { {items?[i]: x} => x }; }",
+                        "items?[i]", NO_ACESSO, NO_NOME, NO_NOME, "?[");
+    verificar_expressao("void f() { var v = switch (val) { {a = b: x} => x }; }",
+                        "a = b", NO_ATRIBUICAO, NO_NOME, NO_NOME, "=");
+}
+
 int main(void) {
+    verificar_estrutura_for_em_colecao();
+    verificar_recuperacao_elementos_colecao();
     verificar_operadores_maior_separados();
     verificar_expressao("void f() { var x = a is T? Function() Function(); }",
                        "a is T? Function() Function()", NO_OPERACAO, NO_NOME, NO_TIPO, "is");

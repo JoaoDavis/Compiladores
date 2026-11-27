@@ -5,13 +5,35 @@ foreach(expressao
         "f<int>(name: x)" "new C<int>.new(x: 1)" "C.new" "#[]="
         "await.C<int>.new()" "p.when<int>.new" "p.get()" "throw (a++).x"
         "(a, name: b)" "<int>[1, ...xs]" "{'a': 1}"
-        "switch (v) { _ => 1 }" "(int x) => x + 1" "await f()")
+        "switch (v) { _ => 1 }" "switch (v) { {items?[i]: x} => x }"
+        "(int x) => x + 1" "await f()"
+        "flag ? [for (var x in obj..items) x] : []"
+        "[for (@A p.T x = item; ok; next()) x]"
+        "[for (var p.Ponto<int>(:x) = ponto; ok; next()) x]"
+        "[for (var Function(:x) in itens) x]")
     file(WRITE "${entrada}" "void f() { var x = ${expressao}; }")
     execute_process(COMMAND "${PROGRAMA}" "${entrada}" RESULT_VARIABLE status OUTPUT_VARIABLE saida)
     if(NOT status EQUAL 0 OR NOT saida MATCHES "Resultado: sintaxe valida")
         message(FATAL_ERROR "CLI rejeitou expressao valida ${expressao}: ${saida}")
     endif()
 endforeach()
+
+file(WRITE "${entrada}" [=[
+void f() {
+    var a = [for (obj.item in itens) item];
+    var b = [for (var Ponto(:x) in itens) x];
+    var c = [if (v case {...var x}) x];
+    var d = [if (v case [...var x]) x];
+}
+]=])
+execute_process(COMMAND "${PROGRAMA}" "${entrada}" RESULT_VARIABLE status OUTPUT_VARIABLE saida)
+string(REGEX MATCH "${padrao_diagnosticos}" diagnosticos "${saida}")
+if(NOT status EQUAL 0 OR NOT diagnosticos MATCHES "\n2 *\\|[^\n]*Variavel de for-in invalida"
+   OR NOT diagnosticos MATCHES "\n4 *\\|[^\n]*Resto de mapa nao admite padrao"
+   OR diagnosticos MATCHES "\n[35] *\\|"
+   OR NOT saida MATCHES "Resultado: sintaxe invalida")
+    message(FATAL_ERROR "CLI nao recuperou erro em elemento de colecao: ${saida}")
+endif()
 
 file(WRITE "${entrada}" [=[
 void f() {

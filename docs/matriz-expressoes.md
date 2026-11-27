@@ -23,6 +23,7 @@ certifica conformidade integral da issue #5.
 | Unários e `super` | API verifica precedência de prefixos e pós-fixos, operandos ausentes e formas válidas e inválidas de `super`. API e CLI verificam `-super ?? fallback`, com o prefixo ligado antes de `??`. A API diferencia `super<T> > a` de chamada genérica ao conferir os nós de comparação e deslocamento | Outras combinações com seletores e contextos |
 | `await` e `yield` contextuais | API e CLI verificam nomes em corpos síncronos, rejeição em corpos assíncronos e restauração em funções aninhadas; o parser ANTLR gerado de `Dart.g` confirma `await - a`, `await()`, `await[0]`, `await[0] = v`, `await[0]++` e `yield * a` | Outras ambiguidades e faixas com seletores aninhados |
 | Guardas em coleções e `switch` | API verifica filhos, faixas, funções em guardas e vinte níveis de aninhamento; CLI verifica aceitação e recuperação de guarda incompleta | Demais combinações de padrões, guardas e funções |
+| Laços em coleções e padrões | API verifica filhos e faixas de `for-in` com anotação, tipo anulável e iterável. API e CLI verificam inicializadores anotados e padrões de objeto no `for` clássico, além da retomada após prefixo inválido de `for-in` e após resto com subpadrão em mapa. A API confere categoria e operandos de índice nulo e atribuição usados como chave de mapa em padrão. O comparador inclui declarações, padrões de lista, registro e objeto, anotações com interpolação e cascatas em cabeçalhos de laço | Demais combinações aninhadas de laços e padrões |
 
 A API diferencia `-super<T> > a` de um seletor genérico ao conferir a
 comparação e seus operandos. Também verifica a chamada em `-super<T>()` e o
@@ -41,7 +42,7 @@ A API e a CLI distinguem `throw (value++).member` de
 incremento em funções de seta, atribuições e condicionais, e confirma a
 recuperação do argumento seguinte pela sua faixa na AST.
 
-Foi executada uma comparação adicional de validade de 4.621 combinações de
+Foi executada uma comparação adicional de validade de 4.758 combinações de
 operadores, atribuições, seletores, símbolos, coleções, registros, funções e padrões contra o parser ANTLR 4.9.3 gerado da
 gramática fixada; após as correções, não houve divergências nesse conjunto.
 O [procedimento de reprodução](../tools/conformidade/README.md) e o corpus estão
