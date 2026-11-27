@@ -668,6 +668,46 @@ static void verificar_familia(const char *fonte, int valido,
     liberar_resultado_lexico(&lexico);
 }
 
+static void verificar_dynamic_local(void) {
+    const char *fonte = "void f() { dynamic<T>() {} dynamic(); dynamic = x; dynamic value; "
+                        "for (dynamic = x;;) {} dynamic = ; return; }";
+    const NoSintatico *no;
+    ResultadoLexico lexico;
+    ResultadoSintatico sintatico;
+
+    VERIFICAR(analisar_lexico((const unsigned char *)fonte, strlen(fonte), &lexico));
+    VERIFICAR(analisar_sintatico((const unsigned char *)fonte, strlen(fonte),
+                                &lexico, &sintatico));
+    VERIFICAR(!sintatico.valido && sintatico.quantidade_erros == 1);
+    no = procurar_faixa(sintatico.raiz, NO_FUNCAO, 11, 26);
+    VERIFICAR(no && !no->recuperado && no->quantidade_filhos == 4);
+    VERIFICAR(no->filhos[0]->tipo == NO_NOME);
+    VERIFICAR(no->filhos[0]->inicio == 11 && no->filhos[0]->fim == 18);
+    no = procurar_faixa(sintatico.raiz, NO_CHAMADA, 27, 36);
+    VERIFICAR(no && !no->recuperado && no->quantidade_filhos == 2);
+    VERIFICAR(no->filhos[0]->tipo == NO_NOME);
+    VERIFICAR(no->filhos[0]->inicio == 27 && no->filhos[0]->fim == 34);
+    no = procurar_faixa(sintatico.raiz, NO_ATRIBUICAO, 38, 49);
+    VERIFICAR(no && !no->recuperado && no->quantidade_filhos == 2);
+    VERIFICAR(no->filhos[0]->tipo == NO_NOME);
+    VERIFICAR(no->filhos[0]->inicio == 38 && no->filhos[0]->fim == 45);
+    no = procurar_faixa(sintatico.raiz, NO_VARIAVEL, 51, 65);
+    VERIFICAR(no && !no->recuperado && no->quantidade_filhos == 2);
+    VERIFICAR(no->filhos[0]->tipo == NO_TIPO);
+    VERIFICAR(no->filhos[0]->inicio == 51 && no->filhos[0]->fim == 58);
+    no = procurar_faixa(sintatico.raiz, NO_FOR, 66, 88);
+    VERIFICAR(no && !no->recuperado && no->quantidade_filhos == 2);
+    VERIFICAR(no->filhos[0]->tipo == NO_ATRIBUICAO);
+    VERIFICAR(no->filhos[0]->inicio == 71 && no->filhos[0]->fim == 82);
+    no = procurar_faixa(sintatico.raiz, NO_ATRIBUICAO, 89, 99);
+    VERIFICAR(no && no->recuperado && no->quantidade_filhos == 2);
+    VERIFICAR(no->filhos[1]->tipo == NO_RECUPERADO);
+    no = procurar_faixa(sintatico.raiz, NO_RETORNO, 101, 108);
+    VERIFICAR(no && !no->recuperado);
+    liberar_resultado_sintatico(&sintatico);
+    liberar_resultado_lexico(&lexico);
+}
+
 static void verificar_atribuicao_padrao_mapa(void) {
     const char *fonte = "void f() { {1: x, ...} = dados; {} = ; { x(); } return; }";
     const char *padrao = "{1: x, ...}";
@@ -1809,6 +1849,7 @@ int main(int argc, char **argv) {
     verificar_familia("void f() { late<T extends Unknown>() {} late(); late = x; late (A, B) par; }",
                       1, NO_ATRIBUICAO);
     verificar_familia("void f() { late const x = 0; return; }", 0, NO_RETORNO);
+    verificar_dynamic_local();
     verificar_familia("void f() { switch (v) { _ => 1 }; switch (v) { label: case _: break; } }",
                       1, NO_CASE);
     verificar_familia("void f() { switch (v) { _ => , }; return; }", 0, NO_RETORNO);

@@ -155,6 +155,11 @@ verificar_par(const_local
     [=[void f() { const C(); const [1]; const int x = 1; }]=]
     [=[void f() { const [1; return; }]=]
     "NO_CHAMADA" "NO_COLECAO" "NO_VARIAVEL")
+verificar_par(dynamic_local
+    [=[void f() { dynamic<T>() {} dynamic(); dynamic = x; dynamic value;
+        for (dynamic = x;;) {} }]=]
+    [=[void f() { dynamic = ; return; }]=]
+    "NO_FUNCAO" "NO_CHAMADA" "NO_ATRIBUICAO" "NO_VARIAVEL" "NO_FOR")
 verificar_par(switch_expressao_comando
     [=[void f() { switch (v) { _ => 1 }; switch (v) { label: case _: break; } }]=]
     [=[void f() { switch (v) { _ => , }; return; }]=] "NO_SWITCH" "NO_CASE")

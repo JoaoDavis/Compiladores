@@ -2209,7 +2209,7 @@ static int parece_funcao_local(Parser *p) {
 
 static int indicio_tipo(Parser *p) {
     Parser q = *p;
-    if (aceita(p, "void") || aceita(p, "dynamic")) return 1;
+    if (aceita(p, "void")) return 1;
     if (!nome(p) || p->gt_pendente) return 0;
     if (p->posicao + 1 < p->lexico->quantidade_tokens) {
         const Token *t = &p->lexico->tokens[p->posicao + 1];
