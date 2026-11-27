@@ -1,4 +1,37 @@
 set(entrada "${PASTA}/teste_cli.dart")
+
+file(WRITE "${entrada}" [=[
+base mixin M<T> on B<T> implements I {}
+abstract base mixin class MC {}
+class C<T> = B<T> with M<T>;
+enum E<T> { a, b<int>.new(1); const E.new(int v); }
+extension <T> on List<T> { T get first => this[0]; }
+extension type const Id.new(int value) implements I {
+  Id.zero() : this.new(0);
+  factory Id.copy(int v) = Other<int>.new;
+  bool operator <(Id other) => value < other.value;
+}
+]=])
+execute_process(COMMAND "${PROGRAMA}" "${entrada}" RESULT_VARIABLE status OUTPUT_VARIABLE saida)
+if(NOT status EQUAL 0 OR NOT saida MATCHES "Nenhum erro sintatico"
+   OR NOT saida MATCHES "Resultado: sintaxe valida")
+    message(FATAL_ERROR "CLI rejeitou declaracoes de tipo e membros: ${saida}")
+endif()
+
+file(WRITE "${entrada}" [=[
+class C {
+  C() : x = ;
+  int get ok => 1;
+}
+class D { int operator ++(int n) => n; }
+]=])
+execute_process(COMMAND "${PROGRAMA}" "${entrada}" RESULT_VARIABLE status OUTPUT_VARIABLE saida)
+if(NOT status EQUAL 0 OR NOT saida MATCHES "2 \\| ; \\| expressao \\| Expressao esperada"
+   OR NOT saida MATCHES "5 \\| \\+\\+ \\| operador declaravel \\| Operador invalido"
+   OR NOT saida MATCHES "Resultado: sintaxe invalida")
+    message(FATAL_ERROR "CLI nao recuperou os membros com erro: ${saida}")
+endif()
+
 set(padrao_diagnosticos "Linha \\| Encontrado \\| Esperado \\| Mensagem[^\r\n]*[\r\n]+(.|\n)*")
 
 file(WRITE "${entrada}" [=[

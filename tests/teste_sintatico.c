@@ -541,6 +541,52 @@ static void verificar_familia(const char *fonte, int valido,
     liberar_resultado_lexico(&lexico);
 }
 
+static void verificar_membros_estruturados(void) {
+    const char *fonte =
+        "extension type Id.new(@A int value) {"
+        " Id.named(int v) : this.new(v);"
+        " bool operator <(Id other) => true;"
+        " Id.bad() : value = ;"
+        " int get ok => value;"
+        "} enum E { a, b<int>.new(1) }";
+    const char *trecho = ".new(@A int value)";
+    const char *inicio = strstr(fonte, trecho);
+    const NoSintatico *no;
+    ResultadoLexico lexico;
+    ResultadoSintatico sintatico;
+
+    VERIFICAR(analisar_lexico((const unsigned char *)fonte, strlen(fonte), &lexico));
+    VERIFICAR(analisar_sintatico((const unsigned char *)fonte, strlen(fonte),
+                                &lexico, &sintatico));
+    VERIFICAR(!sintatico.valido && sintatico.quantidade_erros == 1);
+    VERIFICAR(sintatico.raiz->quantidade_filhos == 2);
+    no = sintatico.raiz->filhos[0];
+    VERIFICAR(no->tipo == NO_EXTENSAO_TIPO && no->recuperado);
+    VERIFICAR(no->quantidade_filhos == 6);
+    VERIFICAR(no->filhos[1]->tipo == NO_REPRESENTACAO);
+    VERIFICAR(no->filhos[1]->inicio == (size_t)(inicio - fonte));
+    VERIFICAR(no->filhos[1]->fim == (size_t)(inicio - fonte) + strlen(trecho));
+    VERIFICAR(no->filhos[1]->quantidade_filhos == 4);
+    VERIFICAR(no->filhos[1]->filhos[1]->tipo == NO_ANOTACAO);
+    VERIFICAR(no->filhos[2]->tipo == NO_CONSTRUTOR && !no->filhos[2]->recuperado);
+    VERIFICAR(no->filhos[2]->filhos[3]->tipo == NO_REDIRECIONAMENTO);
+    VERIFICAR(no->filhos[3]->tipo == NO_OPERADOR && !no->filhos[3]->recuperado);
+    VERIFICAR(fonte[no->filhos[3]->operador_inicio] == '<');
+    VERIFICAR(no->filhos[3]->operador_fim == no->filhos[3]->operador_inicio + 1);
+    VERIFICAR(no->filhos[4]->tipo == NO_CONSTRUTOR && no->filhos[4]->recuperado);
+    VERIFICAR(no->filhos[4]->filhos[3]->tipo == NO_INICIALIZADOR);
+    VERIFICAR(no->filhos[4]->filhos[3]->recuperado);
+    VERIFICAR(no->filhos[5]->tipo == NO_MEMBRO && !no->filhos[5]->recuperado);
+    VERIFICAR(no->filhos[4]->fim <= no->filhos[5]->inicio);
+    no = sintatico.raiz->filhos[1];
+    VERIFICAR(no->tipo == NO_ENUM && !no->recuperado);
+    VERIFICAR(no->quantidade_filhos == 3 && no->filhos[2]->tipo == NO_ENTRADA_ENUM);
+    VERIFICAR(no->fim == strlen(fonte));
+    liberar_resultado_sintatico(&sintatico);
+    VERIFICAR(!sintatico.raiz && !sintatico.erros && sintatico.quantidade_erros == 0);
+    liberar_resultado_lexico(&lexico);
+}
+
 static void verificar_diretiva_estruturada(void) {
     const char *fonte = "@deprecated\nimport 'a.dart' if (dart.library.io) 'b.dart' show C;\nvoid ok() {}";
     ResultadoLexico lexico;
@@ -1588,6 +1634,7 @@ int main(void) {
     verificar_familia("void f() { obj?..x?..y; print(1); }", 0, NO_CHAMADA);
     verificar_familia("void f() { a += ; print(1); }", 0, NO_CHAMADA);
     verificar_diretiva_estruturada();
+    verificar_membros_estruturados();
     verificar("", 1, 0, 0, 0);
     verificar("void main() {}", 1, 0, 1, 0);
     verificar("main() { return; }", 1, 0, 1, 0);
@@ -1622,12 +1669,43 @@ int main(void) {
                      1, NO_CLASSE);
     verificar_familia("enum E { a, b; String get name => 'x'; }", 1, NO_ENUM);
     verificar_familia("enum E { a, b.named() }", 1, NO_ENUM);
-    verificar_familia("class C { final int x; const C(this.x); }", 1, NO_MEMBRO);
-    verificar_familia("class C = B with M implements I;", 1, NO_CLASSE);
-    verificar_familia("class C<T>=B with M;", 1, NO_CLASSE);
-    verificar_familia("extension type Id(int value) {}", 1, NO_EXTENSAO);
-    verificar_familia("extension type const Id(int value) {}", 1, NO_EXTENSAO);
-    verificar_familia("extension type Id.named(int value) {}", 1, NO_EXTENSAO);
+    verificar_familia("class C { final int x; const C(this.x); }", 1, NO_CONSTRUTOR);
+    verificar_familia("class C = B with M implements I;", 1, NO_APLICACAO_MIXIN);
+    verificar_familia("class C<T>=B with M;", 1, NO_APLICACAO_MIXIN);
+    verificar_familia("extension type Id(int value) {}", 1, NO_EXTENSAO_TIPO);
+    verificar_familia("extension type const Id(int value) {}", 1, NO_EXTENSAO_TIPO);
+    verificar_familia("extension type Id.named(int value) {}", 1, NO_EXTENSAO_TIPO);
+    verificar_familia("base mixin M<T> on B<T>, C implements I {}", 1, NO_MIXIN);
+    verificar_familia("abstract base mixin class M {}", 1, NO_CLASSE);
+    verificar_familia("extension <T> on List<T> {}", 1, NO_EXTENSAO);
+    verificar_familia("augment extension E {}", 1, NO_EXTENSAO);
+    verificar_familia("augment extension type Id implements I {}", 1, NO_EXTENSAO_TIPO);
+    verificar_familia("extension type Id(int x, int y) {}", 0, NO_EXTENSAO_TIPO);
+    verificar_familia("class C implements I extends B {}", 0, NO_CLASSE);
+    verificar_familia("class C extends B, D {}", 0, NO_CLASSE);
+    verificar_familia("enum E { a int get value => 1; }", 0, NO_ENUM);
+    verificar_familia("class C { C.new(int x) : this.x = x, super.named(x); }",
+                      1, NO_INICIALIZADOR);
+    verificar_familia("class C { const C.named() : this.new(); }",
+                      1, NO_REDIRECIONAMENTO);
+    verificar_familia("class C<T> { const factory C() = pkg.Other<T>.new; }",
+                      1, NO_FACTORY);
+    verificar_familia("class C { external const C(); static const int x = 1; }",
+                      1, NO_CONSTRUTOR);
+    verificar_familia("class C { void operator []=(int i, int v) {} }",
+                      1, NO_OPERADOR);
+    verificar_familia("class C { int operator ++(int x) => x; }", 0, NO_OPERADOR);
+    verificar_familia("class C { C() : calculate(); }", 0, NO_INICIALIZADOR);
+    verificar_familia("class C { C() : this.other(), x = 1; }", 0, NO_CONSTRUTOR);
+    verificar_familia("class C { factory C() = Other(); }", 0, NO_FACTORY);
+    verificar_familia("class C { int f() : x = 1; }", 0, NO_MEMBRO);
+    verificar_familia("class C { class Nested {} }", 0, NO_CLASSE);
+    verificar_familia("class C { external int x = 0; }", 0, NO_VARIAVEL);
+    verificar_familia("class C { final (x, y) = z; }", 0, NO_VARIAVEL);
+    verificar_familia("class C { late (int, int) x; late(); }", 1, NO_MEMBRO);
+    verificar_familia("class C { C() : x = (x) => x; }", 1, NO_CONSTRUTOR);
+    verificar_familia("class C { const C() : x = (x) => x; }", 0, NO_CONSTRUTOR);
+    verificar_familia("class C { int x<T>; }", 0, NO_MEMBRO);
     verificar_familia("typedef F = int Function(String x);", 1, NO_TYPEDEF);
     verificar_familia("typedef F = int Function(String x, {required int count});", 1, NO_TYPEDEF);
     verificar_familia("typedef R = (int x, {String name});", 1, NO_TYPEDEF);

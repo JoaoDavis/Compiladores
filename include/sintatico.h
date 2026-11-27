@@ -41,7 +41,16 @@ typedef enum {
     NO_REGISTRO,
     NO_STRING,
     NO_INTERPOLACAO,
-    NO_PADRAO
+    NO_PADRAO,
+    NO_EXTENSAO_TIPO,
+    NO_APLICACAO_MIXIN,
+    NO_ENTRADA_ENUM,
+    NO_REPRESENTACAO,
+    NO_CONSTRUTOR,
+    NO_FACTORY,
+    NO_OPERADOR,
+    NO_INICIALIZADOR,
+    NO_REDIRECIONAMENTO
 } TipoNoSintatico;
 
 typedef struct NoSintatico {
@@ -67,7 +76,15 @@ typedef struct NoSintatico {
    Em NO_TIPO, campos de registro e parametros de tipos de funcao sao
    NO_PARAMETRO, com anotacoes, tipo e nome (quando presente) como filhos.
    A lista de uma cauda Function e os grupos delimitados por [] ou {}
-   tambem sao NO_PARAMETRO, com a faixa incluindo os delimitadores. */
+   tambem sao NO_PARAMETRO, com a faixa incluindo os delimitadores.
+   NO_EXTENSAO_TIPO agrupa nome, parametros de tipo opcionais,
+   NO_REPRESENTACAO quando presente, interfaces e membros. A representacao
+   agrupa o nome opcional do construtor, anotacoes, tipo e nome do campo.
+   NO_APLICACAO_MIXIN agrupa nome, parametros de tipo opcionais, tipo base,
+   tipos dos mixins e interfaces. NO_ENUM tem filhos NO_ENTRADA_ENUM
+   antes dos membros. NO_CONSTRUTOR e NO_FACTORY incluem a lista de
+   parametros e, conforme a forma, NO_INICIALIZADOR ou NO_REDIRECIONAMENTO.
+   Em NO_OPERADOR, a faixa do operador cobre o simbolo da assinatura. */
 
 typedef struct {
     size_t inicio, tamanho, linha;
