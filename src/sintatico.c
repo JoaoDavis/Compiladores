@@ -1430,6 +1430,10 @@ static NoSintatico *continuar_expressao(Parser *p, NoSintatico *esq,
              aceita(p, "!") || aceita(p, "++") || aceita(p, "--"))) break;
         if (aceita(p, "<") && 16 >= min_prec &&
             !operador_no(p, esq, "++") && !operador_no(p, esq, "--") &&
+            /* O seletor pertence ao operando de um prefixo. Um prefixo
+               completo so pode recebe-lo depois de ser agrupado. */
+            !(esq->tipo == NO_OPERACAO && esq->quantidade_filhos == 1 &&
+              esq->operador_inicio == esq->inicio) &&
             !operacao_nao_associativa(p, esq, 8) &&
             argumentos_tipo_em_seletor(p, 0, no_super(p, esq))) {
             no = novo(p, NO_ACESSO);

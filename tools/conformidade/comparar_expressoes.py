@@ -161,6 +161,10 @@ expressions += [left + ' ' + op + right for op in gt_ops
                 for left in ['a', 'super', '-super', 'f<T>', 'obj..value']
                 for right in [' b', ' b + c', ' b < c', '']]
 expressions += ['super<T> > a', 'super<T>() > a', 'super<T>', 'a > = b < c']
+expressions += [prefix + 'super<T>' + suffix
+                for prefix in ['-', '~', '- -']
+                for suffix in ['', '()', '[0]', ' > a', ' + a', '.new', '!']]
+expressions += ['(-super)<T>', '(~super)<T>[0]', '-super.x<T>']
 expressions += ['f<T>> b', 'f<T>>> b', 'f<T>>>> b', 'f<List<T>>>> b',
                 'a is /* tipo */ ! T > = b', 'a is ! T > b', 'a is T? ?',
                 'a is p.q.T', 'f<void? Function()>()', 'f<p.get>()',

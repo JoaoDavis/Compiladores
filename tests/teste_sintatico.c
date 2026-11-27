@@ -899,6 +899,14 @@ int main(void) {
     verificar_familia("void f() { [== 1 as T] = value; print(1); }", 0, NO_CHAMADA);
     verificar_familia("void f() { [<int>[a,...b] as T as U] = value; print(1); }", 0, NO_CHAMADA);
     verificar_familia("void f() { var x = super<T>; print(1); }", 0, NO_CHAMADA);
+    verificar_familia("void f() { var x = -super<T>; print(1); }", 0, NO_CHAMADA);
+    verificar_familia("void f() { var x = ~super<T>[0]; print(1); }", 0, NO_CHAMADA);
+    verificar_familia("void f() { var x = - -super<T>; print(1); }", 0, NO_CHAMADA);
+    verificar_expressao("void f() { var x = -super<T> > a; }", "-super<T> > a",
+                        NO_OPERACAO, NO_OPERACAO, NO_OPERACAO, "<");
+    verificar_unario("void f() { var x = -super<T>(); }", "-super<T>()",
+                     NO_CHAMADA, "-");
+    verificar_familia("void f() { var x = (-super)<T>; }", 1, NO_ACESSO);
     verificar_familia("void f() { var x = await..x; var y = await?..x; }", 1, NO_CASCATA);
     verificar_familia("void f() { C.new = b; print(1); }", 0, NO_CHAMADA);
     verificar_familia("void f() { C<T>.new++; print(1); }", 0, NO_CHAMADA);
