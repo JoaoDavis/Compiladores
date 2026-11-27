@@ -702,6 +702,33 @@ static void verificar_atribuicao_padrao_mapa(void) {
     liberar_resultado_lexico(&lexico);
 }
 
+static void verificar_colecao_como_comando(void) {
+    const char *fonte =
+        "void f() { {1: 2}.; {if (x) {}}; {'${x}': y}.f(); return; }";
+    const NoSintatico *no;
+    ResultadoLexico lexico;
+    ResultadoSintatico sintatico;
+    size_t inicio;
+
+    VERIFICAR(analisar_lexico((const unsigned char *)fonte, strlen(fonte), &lexico));
+    VERIFICAR(analisar_sintatico((const unsigned char *)fonte, strlen(fonte),
+                                &lexico, &sintatico));
+    VERIFICAR(!sintatico.valido && sintatico.quantidade_erros == 1);
+    inicio = (size_t)(strstr(fonte, "{1: 2}.") - fonte);
+    no = procurar_faixa(sintatico.raiz, NO_ACESSO, inicio, inicio + strlen("{1: 2}."));
+    VERIFICAR(no && no->recuperado && contem_tipo(no, NO_COLECAO));
+    inicio = (size_t)(strstr(fonte, "{if (x) {}}") - fonte);
+    no = procurar_faixa(sintatico.raiz, NO_BLOCO, inicio, inicio + strlen("{if (x) {}}"));
+    VERIFICAR(no && !no->recuperado && contem_tipo(no, NO_IF));
+    inicio = (size_t)(strstr(fonte, "{'${x}': y}.f()") - fonte);
+    no = procurar_faixa(sintatico.raiz, NO_CHAMADA, inicio,
+                        inicio + strlen("{'${x}': y}.f()"));
+    VERIFICAR(no && !no->recuperado && contem_tipo(no, NO_INTERPOLACAO));
+    VERIFICAR(contem_tipo(sintatico.raiz, NO_RETORNO));
+    liberar_resultado_sintatico(&sintatico);
+    liberar_resultado_lexico(&lexico);
+}
+
 static void verificar_membros_estruturados(void) {
     const char *fonte =
         "extension type Id.new(@A int value) {"
@@ -2345,6 +2372,7 @@ int main(int argc, char **argv) {
                      1, NO_WHILE);
     verificar_familia("void main() { [a, b] = pair; }", 1, NO_PADRAO);
     verificar_atribuicao_padrao_mapa();
+    verificar_colecao_como_comando();
     verificar_familia("void main() { var x = f<Map<String, int>>(1); }",
                      1, NO_CHAMADA);
     verificar_familia("void main() { var f = identity<int>; var c = C.new; }",

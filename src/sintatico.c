@@ -3439,18 +3439,57 @@ static int inicia_caso_switch(Parser *p) {
     return aceita(&q, "case") || aceita(&q, "default");
 }
 
-static int sondar_comando(Parser *p) {
+static int sondar_comando(Parser *p, int bloco_obrigatorio) {
     Parser *sonda = criar_sonda(p);
     ResultadoSintatico *resultado = sonda->resultado;
     int falhou = setjmp(sonda->falha_alocacao);
     int valido = 0;
     if (!falhou) {
-        comando(sonda);
+        if (bloco_obrigatorio) bloco(sonda);
+        else comando(sonda);
         valido = !resultado->quantidade_erros && sonda->posicao > p->posicao;
     }
     liberar_sonda(sonda, resultado);
     if (falhou) longjmp(p->falha_alocacao, 1);
     return valido;
+}
+
+static int sondar_colecao_com_chaves(Parser *p, size_t depois) {
+    Parser *sonda = criar_sonda(p);
+    ResultadoSintatico *resultado = sonda->resultado;
+    int falhou = setjmp(sonda->falha_alocacao);
+    int valido = 0;
+    if (!falhou) {
+        colecao(sonda, "}");
+        valido = !resultado->quantidade_erros && sonda->posicao == depois;
+    }
+    liberar_sonda(sonda, resultado);
+    if (falhou) longjmp(p->falha_alocacao, 1);
+    return valido;
+}
+
+static int chaves_iniciam_expressao(Parser *p) {
+    Parser q = *p;
+    unsigned chaves = 0;
+    do {
+        if (aceita(&q, "{")) ++chaves;
+        else if (aceita(&q, "}") && strcmp(atual(&q)->tipo, "INTERPOLACAO_FIM") != 0)
+            --chaves;
+        consumir(&q);
+    } while (chaves && !fim(&q));
+    if (chaves) return 0;
+    if (aceita(&q, "=") && padrao_seguido_atribuicao(p)) return 1;
+    if (!aceita(&q, ";") && !aceita(&q, ".") && !aceita(&q, "?.") &&
+        !aceita(&q, "..") && !aceita(&q, "?..") && !aceita(&q, "?") &&
+        !aceita(&q, "(") && !aceita(&q, "[") && !aceita(&q, "!") &&
+        !aceita(&q, "++") && !aceita(&q, "--") && !precedencia(&q))
+        return 0;
+    if (proximo(p, "}") && aceita(&q, ";")) return 0;
+    if (!sondar_colecao_com_chaves(p, q.posicao)) return 0;
+    /* Preserve o bloco quando o trecho seguinte tambem e um comando valido. */
+    if ((aceita(&q, ";") || sondar_comando(&q, 0)) &&
+        (proximo(p, "}") || sondar_comando(p, 1))) return 0;
+    return 1;
 }
 
 static int switch_como_comando(Parser *p) {
@@ -3468,7 +3507,7 @@ static int switch_como_comando(Parser *p) {
     if (aceita(&q, "as") || aceita(&q, "<") || aceita(&q, "-") ||
         aceita(&q, "!") || aceita(&q, "(") || aceita(&q, "[") ||
         aceita(&q, "++") || aceita(&q, "--"))
-        return sondar_comando(&q);
+        return sondar_comando(&q, 0);
     return !(aceita(&q, ".") || aceita(&q, "?.") || aceita(&q, "?") ||
              aceita(&q, "..") || aceita(&q, "?..") || precedencia(&q));
 }
@@ -3529,7 +3568,7 @@ static NoSintatico *comando(Parser *p) {
         encerrar(p, no);
         return no;
     }
-    if (aceita(p, "{") && !padrao_seguido_atribuicao(p)) return bloco(p);
+    if (aceita(p, "{") && !chaves_iniciam_expressao(p)) return bloco(p);
     if (!entrar(p)) return folha(p, NO_RECUPERADO);
     if (nome(p) && proximo(p, ":")) {
         no = novo(p, NO_COMANDO);

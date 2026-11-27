@@ -85,6 +85,10 @@ verificar_par(atribuicao_padrao_mapa
 file(WRITE "${entrada}" [=[void f() { {1: x} = ; return; }]=])
 verificar_unidade(recuperacao_padrao_mapa "${entrada}" invalida
     "NO_ATRIBUICAO [^\r\n]+ recuperado" "NO_RETORNO")
+verificar_par(colecao_como_comando
+    [=[void f() { {1: 2}; {x}; {'${chave}': x}.f(); {}.f(); { x(); } return; }]=]
+    [=[void f() { {1: 2}.; return; }]=]
+    "NO_COMANDO" "NO_COLECAO" "NO_ACESSO" "NO_INTERPOLACAO" "NO_BLOCO")
 verificar_par(parte [=[@tag part of 'a.dart'; export 'b.dart';]=]
     [=[part 'a.dart'; @part import 'b.dart';]=] "NO_ANOTACAO")
 verificar_par(augmentacao [=[augment library 'a.dart'; import augment 'b.dart';]=]
