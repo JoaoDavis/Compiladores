@@ -3472,9 +3472,10 @@ static int chaves_iniciam_expressao(Parser *p) {
     Parser q = *p;
     unsigned chaves = 0;
     do {
-        if (aceita(&q, "{")) ++chaves;
-        else if (aceita(&q, "}") && strcmp(atual(&q)->tipo, "INTERPOLACAO_FIM") != 0)
-            --chaves;
+        if (strcmp(atual(&q)->tipo, "DELIMITADOR") == 0) {
+            if (aceita(&q, "{")) ++chaves;
+            else if (aceita(&q, "}")) --chaves;
+        }
         consumir(&q);
     } while (chaves && !fim(&q));
     if (chaves) return 0;

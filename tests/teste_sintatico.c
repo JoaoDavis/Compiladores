@@ -704,7 +704,7 @@ static void verificar_atribuicao_padrao_mapa(void) {
 
 static void verificar_colecao_como_comando(void) {
     const char *fonte =
-        "void f() { {1: 2}.; {if (x) {}}; {'${x}': y}.f(); return; }";
+        "void f() { {1: 2}.; {if (x) {}}; {'${x}{': y}.f(); return; }";
     const NoSintatico *no;
     ResultadoLexico lexico;
     ResultadoSintatico sintatico;
@@ -720,9 +720,9 @@ static void verificar_colecao_como_comando(void) {
     inicio = (size_t)(strstr(fonte, "{if (x) {}}") - fonte);
     no = procurar_faixa(sintatico.raiz, NO_BLOCO, inicio, inicio + strlen("{if (x) {}}"));
     VERIFICAR(no && !no->recuperado && contem_tipo(no, NO_IF));
-    inicio = (size_t)(strstr(fonte, "{'${x}': y}.f()") - fonte);
+    inicio = (size_t)(strstr(fonte, "{'${x}{': y}.f()") - fonte);
     no = procurar_faixa(sintatico.raiz, NO_CHAMADA, inicio,
-                        inicio + strlen("{'${x}': y}.f()"));
+                        inicio + strlen("{'${x}{': y}.f()"));
     VERIFICAR(no && !no->recuperado && contem_tipo(no, NO_INTERPOLACAO));
     VERIFICAR(contem_tipo(sintatico.raiz, NO_RETORNO));
     liberar_resultado_sintatico(&sintatico);
