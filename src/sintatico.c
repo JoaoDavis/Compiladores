@@ -2607,6 +2607,16 @@ static size_t limite_do_inicializador(Parser *p) {
     return limite;
 }
 
+static void argumentos_de_assert(Parser *p, NoSintatico *no) {
+    exigir(p, "(", no);
+    filho(p, no, expressao_embutida(p));
+    if (tomar(p, ",") && !aceita(p, ")")) {
+        filho(p, no, expressao_embutida(p));
+        tomar(p, ",");
+    }
+    exigir(p, ")", no);
+}
+
 static int inicializadores(Parser *p, NoSintatico *no, int admite_corpo) {
     if (aceita(p, "this") && proximo(p, "(")) {
         NoSintatico *redirecao = novo(p, NO_REDIRECIONAMENTO);
@@ -2623,13 +2633,7 @@ static int inicializadores(Parser *p, NoSintatico *no, int admite_corpo) {
             filho(p, ini, folha(p, NO_NOME));
             argumentos_de_construtor(p, ini);
         } else if (tomar(p, "assert")) {
-            exigir(p, "(", ini);
-            filho(p, ini, expressao_embutida(p));
-            if (tomar(p, ",") && !aceita(p, ")")) {
-                filho(p, ini, expressao_embutida(p));
-                tomar(p, ",");
-            }
-            exigir(p, ")", ini);
+            argumentos_de_assert(p, ini);
         } else {
             int de_campo = 0;
             if (aceita(p, "this")) {
@@ -3321,9 +3325,39 @@ static NoSintatico *cabecalho_for(Parser *p, NoSintatico *no) {
     return no;
 }
 
+static int inicia_caso_switch(Parser *p) {
+    Parser q = *p;
+    while (nome(&q) && proximo(&q, ":")) {
+        consumir(&q);
+        consumir(&q);
+    }
+    return aceita(&q, "case") || aceita(&q, "default");
+}
+
+static void comandos_ate_fecho(Parser *p, NoSintatico *no, int em_caso) {
+    while (!fim(p) && !aceita(p, "}") && !(em_caso && inicia_caso_switch(p))) {
+        size_t antes = p->posicao;
+        filho(p, no, comando(p));
+        if (p->posicao == antes) consumir(p);
+    }
+}
+
+static void bloco_de_excecao(Parser *p, NoSintatico *no) {
+    if (aceita(p, "{")) filho(p, no, comando(p));
+    else exigir(p, "{", no);
+}
+
 static NoSintatico *comando(Parser *p) {
     NoSintatico *no;
     const Token *inicio = atual(p);
+    if (fim(p) || aceita(p, "}") || aceita(p, "else") ||
+        aceita(p, "catch") || aceita(p, "finally") || inicia_caso_switch(p)) {
+        no = novo(p, NO_RECUPERADO);
+        erro(p, "comando", "Comando esperado");
+        no->recuperado = 1;
+        encerrar(p, no);
+        return no;
+    }
     if (!entrar(p)) return folha(p, NO_RECUPERADO);
     if (nome(p) && proximo(p, ":")) {
         no = novo(p, NO_COMANDO);
@@ -3342,11 +3376,7 @@ static NoSintatico *comando(Parser *p) {
             no->inicio = t->inicio;
             no->linha = t->linha;
         }
-        while (!fim(p) && !aceita(p, "}")) {
-            size_t antes = p->posicao;
-            filho(p, no, comando(p));
-            if (p->posicao == antes) consumir(p);
-        }
+        comandos_ate_fecho(p, no, 0);
         exigir(p, "}", no);
         p->condicionais_sem_dois_pontos = condicionais;
         p->sem_cascata = sem_cascata;
@@ -3402,12 +3432,16 @@ static NoSintatico *comando(Parser *p) {
                 }
                 filho(p, item, padrao(p));
                 if (tomar(p, "when")) filho(p, item, expressao(p, 1));
-            } else if (tomar(p, "default")) padrao_visto = 1;
-            else exigir(p, "case ou default", item);
+            } else if (aceita(p, "default")) {
+                if (padrao_visto) {
+                    erro(p, "fim do switch", "Default repetido");
+                    item->recuperado = 1;
+                }
+                consumir(p);
+                padrao_visto = 1;
+            } else exigir(p, "case ou default", item);
             exigir(p, ":", item);
-            while (!fim(p) && !aceita(p, "case") &&
-                   !aceita(p, "default") && !aceita(p, "}"))
-                filho(p, item, comando(p));
+            comandos_ate_fecho(p, item, 1);
             encerrar(p, item);
             filho(p, no, item);
             if (p->posicao == antes) consumir(p);
@@ -3415,10 +3449,18 @@ static NoSintatico *comando(Parser *p) {
         exigir(p, "}", no);
     } else if (tomar(p, "try")) {
         no = novo(p, NO_TRY);
-        filho(p, no, comando(p));
+        bloco_de_excecao(p, no);
+        if (!aceita(p, "on") && !aceita(p, "catch") && !aceita(p, "finally"))
+            exigir(p, "on, catch ou finally", no);
         while (aceita(p, "on") || aceita(p, "catch")) {
             NoSintatico *clausula = novo(p, NO_CASE);
-            if (tomar(p, "on")) filho(p, clausula, tipo(p));
+            if (tomar(p, "on")) {
+                if (aceita(p, "void") && !proximo(p, "Function")) {
+                    erro(p, "tipo diferente de void", "Tipo invalido em on");
+                    clausula->recuperado = 1;
+                }
+                filho(p, clausula, tipo(p));
+            }
             if (tomar(p, "catch")) {
                 exigir(p, "(", clausula);
                 if (nome(p)) filho(p, clausula, folha(p, NO_NOME));
@@ -3429,11 +3471,11 @@ static NoSintatico *comando(Parser *p) {
                 }
                 exigir(p, ")", clausula);
             }
-            filho(p, clausula, comando(p));
+            bloco_de_excecao(p, clausula);
             encerrar(p, clausula);
             filho(p, no, clausula);
         }
-        if (tomar(p, "finally")) filho(p, no, comando(p));
+        if (tomar(p, "finally")) bloco_de_excecao(p, no);
     } else if (tomar(p, "return")) {
         no = novo(p, NO_RETORNO);
         if (!aceita(p, ";")) filho(p, no, expressao(p, 1));
@@ -3441,8 +3483,10 @@ static NoSintatico *comando(Parser *p) {
     } else if (aceita(p, "break") || aceita(p, "continue") ||
                aceita(p, "rethrow")) {
         no = novo(p, NO_COMANDO);
-        consumir(p);
-        if (nome(p)) filho(p, no, folha(p, NO_NOME));
+        if (!tomar(p, "rethrow")) {
+            consumir(p);
+            if (nome(p)) filho(p, no, folha(p, NO_NOME));
+        }
         exigir(p, ";", no);
     } else if (aceita(p, "yield") && !palavra_async_como_nome(p)) {
         no = novo(p, NO_COMANDO);
@@ -3451,8 +3495,11 @@ static NoSintatico *comando(Parser *p) {
         filho(p, no, expressao(p, 1));
         exigir(p, ";", no);
     } else if (tomar(p, "assert")) {
+        NoSintatico *args = novo(p, NO_PARAMETRO);
         no = novo(p, NO_COMANDO);
-        filho(p, no, argumentos(p));
+        argumentos_de_assert(p, args);
+        encerrar(p, args);
+        filho(p, no, args);
         exigir(p, ";", no);
     } else if (aceita(p, "var") || aceita(p, "final") ||
                aceita(p, "const") || aceita(p, "late")) {

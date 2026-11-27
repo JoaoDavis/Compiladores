@@ -35,6 +35,49 @@ endif()
 set(padrao_diagnosticos "Linha \\| Encontrado \\| Esperado \\| Mensagem[^\r\n]*[\r\n]+(.|\n)*")
 
 file(WRITE "${entrada}" [=[
+void f() async* {
+    { var local = 1; }
+    if (ok) f(); else g();
+    for (;;) break;
+    await for (var x in xs) continue;
+    while (ok) break;
+    do {} while (ok);
+    switch (v) { case 1: break; alvo: case 2: continue alvo; default: ; }
+    try { throw erro; } catch (e) { rethrow; } finally {}
+    assert(ok);
+    yield* xs;
+    return;
+}
+void g() { break ausente; continue; rethrow; }
+]=])
+execute_process(COMMAND "${PROGRAMA}" "${entrada}" TIMEOUT 10
+    RESULT_VARIABLE status OUTPUT_VARIABLE saida)
+if(NOT status STREQUAL "0" OR NOT saida MATCHES "Nenhum erro sintatico"
+   OR NOT saida MATCHES "Resultado: sintaxe valida")
+    message(FATAL_ERROR "CLI rejeitou comandos no corpo da funcao: ${saida}")
+endif()
+
+file(WRITE "${entrada}" [=[
+void f() {
+    var x = ;
+    switch (v) { case 1: ); alvo: case 2: break; }
+    return;
+}
+if (ok) {}
+void g() {}
+]=])
+execute_process(COMMAND "${PROGRAMA}" "${entrada}" TIMEOUT 10
+    RESULT_VARIABLE status OUTPUT_VARIABLE saida)
+string(REGEX MATCH "${padrao_diagnosticos}" diagnosticos "${saida}")
+if(NOT status STREQUAL "0" OR NOT saida MATCHES "Resultado: sintaxe invalida"
+   OR NOT diagnosticos MATCHES "\n2 *\\| ; \\| expressao \\| Expressao esperada"
+   OR NOT diagnosticos MATCHES "\n3 *\\| \\) \\| expressao \\| Expressao esperada"
+   OR NOT diagnosticos MATCHES "\n6 *\\| if \\| declaracao"
+   OR diagnosticos MATCHES "\n[457] *\\|")
+    message(FATAL_ERROR "CLI nao diagnosticou ou recuperou comandos invalidos: ${saida}")
+endif()
+
+file(WRITE "${entrada}" [=[
 var lista = const <int>[?valor, ...itens, ...?outros, if (ok) 1 else 2, for (;;) 3];
 var conjunto = <int>{4};
 var mapa = <String, int>{'a': 5, ?chave: 6, 'b': ?v, ?k: ?w, await for (x in xs) x: 7};

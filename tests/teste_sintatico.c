@@ -1301,7 +1301,140 @@ static void verificar_assinaturas_anonimas(void) {
     verificar("void f() { var g = <T extends void>() => x; }", 0, 1, 1, 1);
 }
 
+static void verificar_comandos_no_corpo(void) {
+    const char *fonte =
+        "void f() async* {\n"
+        "{ var local = 1; }\n"
+        "final [a, b] = pares;\n"
+        "if (v case int n when n > 0) f(); else g();\n"
+        "for (int i = 0; i < 3; i++) f();\n"
+        "await for (var x in xs) continue;\n"
+        "while (ok) break;\n"
+        "do { f(); } while (ok);\n"
+        "switch (v) { case 1: break; outro: case 2 when ok: continue outro; default: ; }\n"
+        "try { throw erro; } on Erro catch (e, pilha) { rethrow; } finally { f(); }\n"
+        "assert(ok, mensagem);\n"
+        "yield 1;\n"
+        "yield* xs;\n"
+        "return;\n"
+        "}\n"
+        "void g() { break ausente; continue; rethrow; return 1; }";
+    const struct {
+        TipoNoSintatico tipo;
+        const char *trecho;
+    } comandos[] = {
+        {NO_BLOCO, "{ var local = 1; }"},
+        {NO_VARIAVEL, "final [a, b] = pares;"},
+        {NO_IF, "if (v case int n when n > 0) f(); else g();"},
+        {NO_FOR, "for (int i = 0; i < 3; i++) f();"},
+        {NO_FOR, "await for (var x in xs) continue;"},
+        {NO_WHILE, "while (ok) break;"},
+        {NO_WHILE, "do { f(); } while (ok);"},
+        {NO_SWITCH, "switch (v) { case 1: break; outro: case 2 when ok: continue outro; default: ; }"},
+        {NO_TRY, "try { throw erro; } on Erro catch (e, pilha) { rethrow; } finally { f(); }"},
+        {NO_COMANDO, "assert(ok, mensagem);"},
+        {NO_COMANDO, "yield 1;"},
+        {NO_COMANDO, "yield* xs;"},
+        {NO_RETORNO, "return;"}
+    };
+    ResultadoLexico lexico;
+    ResultadoSintatico sintatico;
+    const NoSintatico *funcao, *bloco, *selecao, *tentativa;
+    size_t i;
+    VERIFICAR(analisar_lexico((const unsigned char *)fonte, strlen(fonte), &lexico));
+    VERIFICAR(analisar_sintatico((const unsigned char *)fonte, strlen(fonte),
+                                &lexico, &sintatico));
+    VERIFICAR(sintatico.valido && sintatico.quantidade_erros == 0);
+    VERIFICAR(!sintatico.raiz->recuperado && sintatico.raiz->quantidade_filhos == 2);
+    funcao = sintatico.raiz->filhos[0];
+    VERIFICAR(funcao->tipo == NO_FUNCAO && funcao->quantidade_filhos > 0);
+    bloco = funcao->filhos[funcao->quantidade_filhos - 1];
+    VERIFICAR(bloco->tipo == NO_BLOCO && bloco->quantidade_filhos ==
+              sizeof comandos / sizeof comandos[0]);
+    for (i = 0; i < bloco->quantidade_filhos; ++i) {
+        const NoSintatico *no = bloco->filhos[i];
+        const char *trecho = strstr(fonte, comandos[i].trecho);
+        VERIFICAR(trecho && no->tipo == comandos[i].tipo && !no->recuperado);
+        VERIFICAR(no->linha == i + 2 && no->inicio == (size_t)(trecho - fonte));
+        VERIFICAR(no->fim == no->inicio + strlen(comandos[i].trecho));
+    }
+    selecao = bloco->filhos[7];
+    VERIFICAR(selecao->quantidade_filhos == 4);
+    VERIFICAR(selecao->filhos[1]->quantidade_filhos == 2);
+    VERIFICAR(selecao->filhos[2]->tipo == NO_CASE);
+    VERIFICAR(selecao->filhos[2]->quantidade_filhos == 4);
+    VERIFICAR(selecao->filhos[2]->filhos[0]->tipo == NO_NOME);
+    tentativa = bloco->filhos[8];
+    VERIFICAR(tentativa->quantidade_filhos == 3);
+    VERIFICAR(tentativa->filhos[0]->tipo == NO_BLOCO);
+    VERIFICAR(tentativa->filhos[1]->tipo == NO_CASE);
+    VERIFICAR(tentativa->filhos[2]->tipo == NO_BLOCO);
+    liberar_resultado_sintatico(&sintatico);
+    liberar_resultado_lexico(&lexico);
+}
+
+static void verificar_recuperacao_de_comandos(void) {
+    const char *fonte =
+        "void f() {\n"
+        "var x = ;\n"
+        "switch (v) { case 1: ); if (ok) proximo: case 2: break; }\n"
+        "if (ok)\n"
+        "}\n"
+        "void g() {}";
+    ResultadoLexico lexico;
+    ResultadoSintatico sintatico;
+    const NoSintatico *funcao, *bloco, *selecao, *no;
+    const char *ponto = strstr(fonte, ";");
+    const char *fecho = strstr(fonte, "}\nvoid g");
+    VERIFICAR(analisar_lexico((const unsigned char *)fonte, strlen(fonte), &lexico));
+    VERIFICAR(analisar_sintatico((const unsigned char *)fonte, strlen(fonte),
+                                &lexico, &sintatico));
+    VERIFICAR(!sintatico.valido && sintatico.raiz->recuperado);
+    VERIFICAR(sintatico.quantidade_erros == 5);
+    VERIFICAR(sintatico.erros[0].inicio == (size_t)(ponto - fonte));
+    VERIFICAR(sintatico.erros[0].tamanho == 1 && sintatico.erros[0].linha == 2);
+    VERIFICAR(strcmp(sintatico.erros[0].esperado, "expressao") == 0);
+    VERIFICAR(sintatico.erros[4].inicio == (size_t)(fecho - fonte));
+    VERIFICAR(strcmp(sintatico.erros[4].esperado, "comando") == 0);
+    VERIFICAR(sintatico.raiz->quantidade_filhos == 2);
+    funcao = sintatico.raiz->filhos[0];
+    VERIFICAR(funcao->tipo == NO_FUNCAO && funcao->recuperado);
+    VERIFICAR(funcao->quantidade_filhos > 0);
+    bloco = funcao->filhos[funcao->quantidade_filhos - 1];
+    VERIFICAR(bloco->tipo == NO_BLOCO && bloco->recuperado && bloco->quantidade_filhos == 3);
+    VERIFICAR(bloco->fim == (size_t)(fecho - fonte) + 1);
+    no = bloco->filhos[0];
+    VERIFICAR(no->tipo == NO_VARIAVEL && no->recuperado);
+    VERIFICAR(contem_tipo(no, NO_RECUPERADO));
+    VERIFICAR(no->fim == (size_t)(ponto - fonte) + 1);
+    selecao = bloco->filhos[1];
+    VERIFICAR(selecao->tipo == NO_SWITCH && selecao->recuperado);
+    VERIFICAR(selecao->quantidade_filhos == 3);
+    VERIFICAR(selecao->filhos[1]->tipo == NO_CASE && selecao->filhos[1]->recuperado);
+    VERIFICAR(selecao->filhos[2]->tipo == NO_CASE && !selecao->filhos[2]->recuperado);
+    VERIFICAR(bloco->filhos[2]->tipo == NO_IF && bloco->filhos[2]->recuperado);
+    no = sintatico.raiz->filhos[1];
+    VERIFICAR(no->tipo == NO_FUNCAO && !no->recuperado && no->linha == 6);
+    liberar_resultado_sintatico(&sintatico);
+    liberar_resultado_lexico(&lexico);
+}
+
 int main(void) {
+    verificar_comandos_no_corpo();
+    verificar_recuperacao_de_comandos();
+    verificar("void f() { try {} return; }", 0, 1, 1, 1);
+    verificar("void f() { try {} finally return; }", 0, 1, 1, 1);
+    verificar("void f() { try {} catch (e) return; }", 0, 1, 1, 1);
+    verificar("void f() { try {} finally {} }", 1, 0, 1, 0);
+    verificar("void f() { try {} on void {} }", 0, 1, 1, 1);
+    verificar("void f() { try {} on void Function() {} }", 1, 0, 1, 0);
+    verificar("void f() { switch (v) { default: break; default: break; } }",
+              0, 1, 1, 1);
+    verificar("void f() { rethrow rotulo; }", 0, 1, 1, 1);
+    verificar("void f() { assert(); return; }", 0, 1, 1, 1);
+    verificar_familia("void f() { assert(a, b, c); return; }", 0, NO_RETORNO);
+    verificar_familia("void f() { if (ok) else return; }", 0, NO_RETORNO);
+    verificar_familia("obj.f(); void g() {}", 0, NO_RECUPERADO);
     verificar_tipos_em_padroes();
     verificar_assinaturas_anonimas();
     verificar_estrutura_for_em_colecao();
