@@ -50,7 +50,8 @@ typedef enum {
     NO_FACTORY,
     NO_OPERADOR,
     NO_INICIALIZADOR,
-    NO_REDIRECIONAMENTO
+    NO_REDIRECIONAMENTO,
+    NO_GUARDA
 } TipoNoSintatico;
 
 typedef struct NoSintatico {
@@ -84,7 +85,9 @@ typedef struct NoSintatico {
    tipos dos mixins e interfaces. NO_ENUM tem filhos NO_ENTRADA_ENUM
    antes dos membros. NO_CONSTRUTOR e NO_FACTORY incluem a lista de
    parametros e, conforme a forma, NO_INICIALIZADOR ou NO_REDIRECIONAMENTO.
-   Em NO_OPERADOR, a faixa do operador cobre o simbolo da assinatura. */
+   Em NO_OPERADOR, a faixa do operador cobre o simbolo da assinatura.
+   NO_GUARDA inclui o 'when' na faixa do no e na faixa do operador.
+   Seu unico filho e a expressao, e a guarda segue o NO_PADRAO. */
 
 typedef struct {
     size_t inicio, tamanho, linha;
@@ -103,6 +106,7 @@ typedef struct {
 int analisar_sintatico(const unsigned char *entrada, size_t tamanho,
                       const ResultadoLexico *lexico, ResultadoSintatico *resultado);
 void liberar_resultado_sintatico(ResultadoSintatico *resultado);
+void imprimir_ast_sintatica(const ResultadoSintatico *resultado);
 void imprimir_resultado_sintatico(const unsigned char *entrada,
                                  const ResultadoSintatico *resultado);
 

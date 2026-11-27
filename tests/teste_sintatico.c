@@ -424,7 +424,9 @@ static void verificar_guarda_em_colecao(void) {
                         (size_t)(inicio - fonte) + strlen(trecho));
     VERIFICAR(no && no->quantidade_filhos == 4);
     VERIFICAR(no->filhos[0]->tipo == NO_NOME && no->filhos[1]->tipo == NO_PADRAO);
-    VERIFICAR(no->filhos[2]->tipo == NO_OPERACAO && no->filhos[3]->tipo == NO_EXPRESSAO);
+    VERIFICAR(no->filhos[2]->tipo == NO_GUARDA && no->filhos[3]->tipo == NO_EXPRESSAO);
+    VERIFICAR(no->filhos[2]->quantidade_filhos == 1);
+    VERIFICAR(no->filhos[2]->filhos[0]->tipo == NO_OPERACAO);
     liberar_resultado_sintatico(&sintatico);
     liberar_resultado_lexico(&lexico);
 }
@@ -443,7 +445,13 @@ static void verificar_guarda_com_funcao(void) {
                           (size_t)(inicio - fonte) + strlen(trecho));
     VERIFICAR(item && item->quantidade_filhos == 3);
     VERIFICAR(item->filhos[0]->tipo == NO_PADRAO);
-    VERIFICAR(item->filhos[1]->tipo == NO_FUNCAO);
+    VERIFICAR(item->filhos[1]->tipo == NO_GUARDA);
+    VERIFICAR(item->filhos[1]->inicio == (size_t)(strstr(fonte, "when") - fonte));
+    VERIFICAR(item->filhos[1]->operador_inicio == item->filhos[1]->inicio);
+    VERIFICAR(item->filhos[1]->operador_fim == item->filhos[1]->inicio + 4);
+    VERIFICAR(item->filhos[1]->quantidade_filhos == 1);
+    VERIFICAR(item->filhos[1]->filhos[0]->tipo == NO_FUNCAO);
+    VERIFICAR(item->filhos[1]->fim == item->filhos[1]->filhos[0]->fim);
     VERIFICAR(item->filhos[2]->tipo == NO_NOME);
     liberar_resultado_sintatico(&sintatico);
     liberar_resultado_lexico(&lexico);
@@ -1419,7 +1427,41 @@ static void verificar_recuperacao_de_comandos(void) {
     liberar_resultado_lexico(&lexico);
 }
 
+static void verificar_contextos_de_padroes(void) {
+    verificar_familia("var [x] = value;", 0, NO_PADRAO);
+    verificar_familia("void f() { late final [x] = value; }", 0, NO_PADRAO);
+    verificar_familia("void f() { var [x]? = value; }", 0, NO_PADRAO);
+    verificar_familia("void f() { var (int,int) y = v; }", 0, NO_PADRAO);
+    verificar_familia("void f() { final (int,int) y = v; }", 1, NO_VARIAVEL);
+    verificar_familia("void f() { for (var Function() when in v) {} }", 0, NO_FOR);
+    verificar_familia("void f() { for (final Function() when in v) {} }", 1, NO_FOR);
+    verificar_familia("void f() { [x]! = value; }", 0, NO_COMANDO);
+    verificar_familia("void f() { ({0: x} = value); }", 1, NO_ATRIBUICAO);
+    verificar_familia("void f() { {0: x} = value; }", 0, NO_BLOCO);
+    verificar_familia("void f() { var x = switch (v) { p.Function(:x) => x }; }",
+                      1, NO_PADRAO);
+    verificar_familia("void f() { var x = switch (v) {"
+                      "T when when (x) => x => y, == (throw a) => y,"
+                      "T when as U => y, T when ! => y }; }", 1, NO_GUARDA);
+    verificar_familia("void f() { var x = switch (v) { == (a) => a => y }; }",
+                      0, NO_SWITCH);
+    verificar_familia("void f() { if (v case final Function() when when(x)) {} }",
+                      1, NO_GUARDA);
+    verificar_familia("void f() { if (v case [T when as U]) {} }", 1, NO_PADRAO);
+    verificar_familia("void f() { switch (v) { case x when when: break; } }",
+                      1, NO_GUARDA);
+    verificar_familia("void f() { var x = switch (v) { _ when when: 1, _ => g() }; }",
+                      0, NO_CHAMADA);
+    verificar_familia("void f() { var x = switch (v) { _ 1, _ => g() }; }",
+                      0, NO_CHAMADA);
+    verificar_familia("void f() { var x = switch (v) { _ 1 ( }; g(); }",
+                      0, NO_CHAMADA);
+    verificar_familia("void f() { switch (v) { case case _: g(); } }",
+                      0, NO_CHAMADA);
+}
+
 int main(void) {
+    verificar_contextos_de_padroes();
     verificar_comandos_no_corpo();
     verificar_recuperacao_de_comandos();
     verificar("void f() { try {} return; }", 0, 1, 1, 1);

@@ -30,7 +30,7 @@ O parser deve distinguir pelo **lexema e pelo contexto** as palavras classificad
 
 ## Estado atual e decisões para concluir
 
-- O parser atual usa C11, consome o resultado de `analisar_lexico` e expõe `analisar_sintatico` e `liberar_resultado_sintatico`. A CLI mostra diagnósticos e um resumo; a AST fica disponível pela API. Os testes existentes cobrem exemplos das famílias acima, mas não todas as alternativas da gramática.
+- O parser usa C11, consome o resultado de `analisar_lexico` e expõe `analisar_sintatico` e `liberar_resultado_sintatico`. A CLI mostra diagnósticos e um resumo. Execute `leitor_arquivo_txt --ast arquivo.dart` para ver também a árvore, com faixas em bytes e marcas de recuperação. Pela API, `NO_GUARDA` segue o `NO_PADRAO` e tem como filho a expressão após `when`. Os testes existentes cobrem exemplos das famílias acima, mas não todas as alternativas da gramática.
 - Manter a gramática `Dart.g` da tag `3.6.0` como fonte de verdade para **validade sintática**. Casos que parecem plausíveis não substituem uma produção da gramática. Não usar o analisador semântico para compensar aceitações ou rejeições sintáticas incorretas.
 - Completar primeiro as famílias das issues [#4](https://github.com/JoaoDavis/Compiladores/issues/4) a [#11](https://github.com/JoaoDavis/Compiladores/issues/11) e depois a matriz de conformidade da [#12](https://github.com/JoaoDavis/Compiladores/issues/12). A ordem não dispensa corrigir uma dependência léxica assim que ela aparecer.
 - Criar uma matriz versionada que associe **cada alternativa aplicável** da gramática a pelo menos um caso válido e um inválido, sua execução pela CLI e, quando houver estrutura relevante, a categoria, os filhos e a faixa esperados na API. Registrar na matriz diferenças confirmadas entre o lexer e a gramática antes de alterar qualquer uma das camadas.
@@ -56,7 +56,7 @@ O parser deve distinguir pelo **lexema e pelo contexto** as palavras classificad
 - Cada nó guarda sua categoria, seus filhos e uma faixa de origem `[início, fim)` em bytes, além da linha inicial. A faixa é referida ao conteúdo original, sem copiar obrigatoriamente o lexema. Não armazenar nem apresentar coluna.
 - Nós de operação, atribuição, condicional, acesso, chamada e cascata expõem `operador_inicio` e `operador_fim` como faixa `[início, fim)` do operador ou seletor na entrada original. `NO_CASCATA` tem o receptor à esquerda e a seção à direita; se a seção atribui, seu filho direito é `NO_ATRIBUICAO`. Uma cadeia de cascatas associa à esquerda.
 - Em entrada válida, a AST representa a unidade completa até `EOF`. Em entrada com erro recuperado, preservar partes reconhecidas e marcar explicitamente nós incompletos ou recuperados. O resultado global é **inválido** se houver qualquer erro léxico ou sintático, mesmo quando a análise alcançar `EOF`.
-- A AST e os diagnósticos são dados consumíveis pelo chamador, com ciclo de vida e liberação definidos pela implementação. A AST não é impressa no terminal nesta etapa.
+- A AST e os diagnósticos são dados consumíveis pelo chamador, com ciclo de vida e liberação definidos pela implementação.
 
 ## Diagnósticos e recuperação
 
@@ -82,4 +82,4 @@ O parser deve distinguir pelo **lexema e pelo contexto** as palavras classificad
 
 - Análise semântica, resolução de módulos, geração de código e execução do programa Dart.
 - Suportar versões de linguagem diferentes de 3.6 ou recursos experimentais posteriores.
-- Imprimir a AST ou exigir coluna nos diagnósticos.
+- Exigir coluna nos diagnósticos.

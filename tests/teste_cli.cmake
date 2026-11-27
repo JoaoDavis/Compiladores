@@ -1,5 +1,30 @@
 set(entrada "${PASTA}/teste_cli.dart")
 
+set(trecho_guarda "when ok")
+set(trecho_caso "_ ${trecho_guarda} => g()")
+set(fonte "void f() { switch (v) { case [var x] when x > 0: var y = switch (x) { _ 1, ${trecho_caso} }; default: break; } }")
+file(WRITE "${entrada}" "${fonte}")
+execute_process(COMMAND "${PROGRAMA}" --ast "${entrada}" RESULT_VARIABLE status OUTPUT_VARIABLE saida)
+string(FIND "${fonte}" "${trecho_caso}" inicio_caso)
+string(LENGTH "${trecho_caso}" tamanho_caso)
+string(LENGTH "${trecho_guarda}" tamanho_guarda)
+math(EXPR fim_caso "${inicio_caso} + ${tamanho_caso}")
+math(EXPR inicio_guarda "${inicio_caso} + 2")
+math(EXPR fim_when "${inicio_guarda} + 4")
+math(EXPR fim_guarda "${inicio_guarda} + ${tamanho_guarda}")
+math(EXPR fim_padrao "${inicio_caso} + 1")
+string(CONCAT ast_esperada
+    "NO_CASE \\[${inicio_caso},${fim_caso}\\)[\r\n]+"
+    " +NO_PADRAO \\[${inicio_caso},${fim_padrao}\\)[\r\n]+"
+    " +NO_NOME [^\r\n]*[\r\n]+"
+    " +NO_GUARDA \\[${inicio_guarda},${fim_guarda}\\) operador=\\[${inicio_guarda},${fim_when}\\)")
+if(NOT status EQUAL 0
+   OR NOT saida MATCHES "${ast_esperada}"
+   OR NOT saida MATCHES "1 \\| 1 \\| => \\| Token esperado ausente"
+   OR NOT saida MATCHES "Resultado: sintaxe invalida")
+    message(FATAL_ERROR "CLI nao mostrou a AST recuperada e o diagnostico do switch: ${saida}")
+endif()
+
 file(WRITE "${entrada}" [=[
 base mixin M<T> on B<T> implements I {}
 abstract base mixin class MC {}
