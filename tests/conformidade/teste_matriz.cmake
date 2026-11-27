@@ -39,6 +39,10 @@ verificar_unidade(recuperacao "${CMAKE_CURRENT_LIST_DIR}/unidade_invalida.dart" 
     "6 \\| NUMERO_INVALIDO \\| 2_"
     "8 \\| , \\| expressao \\| Expressao esperada"
     "NO_CASE [^\r\n]+ recuperado" "NO_INTERPOLACAO" "NO_RETORNO")
+file(WRITE "${entrada}" [=[var x = '\xQ'; void ok() {}]=])
+verificar_unidade(escape_invalido "${entrada}" invalida "ESCAPE_INVALIDO"
+    "Nenhum erro sintatico" "NO_STRING \\[(8,13)\\) recuperado"
+    "NO_FUNCAO \\[(15,27)\\)[\r\n]")
 file(WRITE "${entrada}" "import 'a.dart'\nint n = 0;\nvoid ok() {}")
 verificar_unidade(fim_diretiva "${entrada}" invalida
     "2 \\| int \\| [;] \\| Token esperado ausente"
@@ -97,3 +101,59 @@ verificar_par(numeros [=[var a = .1__2e-3__4; var b = 0Xf__0;]=]
     [=[var a = .1_;]=] "REAL" "INTEIRO_HEXADECIMAL")
 verificar_par(strings [=[var a = r'$x' '${x}' """one
 two $y""";]=] [=[var a = '${}';]=] "NO_STRING" "NO_INTERPOLACAO")
+
+verificar_par(external_variaveis [=[external final Unknown x, y; external var z;]=]
+    [=[external const x; void ok() {}]=] "NO_VARIAVEL")
+verificar_par(external_sem_inicializador [=[external Unknown x, y;]=]
+    [=[external final Unknown x = 1; void ok() {}]=] "NO_VARIAVEL")
+verificar_par(modificadores_superiores
+    [=[external(int x) {} augment() {} static<T>() {} abstract() {} covariant() {}]=]
+    [=[static int f() {} abstract int x; covariant int y;]=] "NO_FUNCAO")
+verificar_par(late_superior [=[late final Unknown x; late var y = 1;]=]
+    [=[late const x = 0; void ok() {}]=] "NO_VARIAVEL")
+verificar_par(augment_class [=[augment class C<T> with M { augment C(); augment int x; }]=]
+    [=[augment class C = B with M;]=] "NO_CLASSE" "NO_CONSTRUTOR" "NO_VARIAVEL")
+verificar_par(augment_mixin [=[augment base mixin M on A, B {}]=]
+    [=[augment mixin M on {}]=] "NO_MIXIN")
+verificar_par(augment_enum [=[augment enum E<T> with M implements I { augment a<T>.new(), b; augment int x; }]=]
+    [=[augment enum E {}]=] "NO_ENUM" "NO_ENTRADA_ENUM")
+verificar_par(augment_extension [=[augment extension E<T> {}]=]
+    [=[augment extension E on T {}]=] "NO_EXTENSAO")
+verificar_par(augment_extension_type [=[augment extension type Id implements I {}]=]
+    [=[augment extension type Id(int x) {}]=] "NO_EXTENSAO_TIPO")
+verificar_par(augment_superior [=[augment typedef T = Unknown; augment int f() => 1; augment final int x;]=]
+    [=[augment external int f() {}]=] "NO_TYPEDEF" "NO_FUNCAO" "NO_VARIAVEL")
+
+foreach(aspas IN ITEMS "'" "\"")
+    foreach(delimitador IN ITEMS "${aspas}" "${aspas}${aspas}${aspas}")
+        verificar_par("string_bruta_${delimitador}"
+            "var x = r${delimitador}\${invalid.}${delimitador};"
+            "var x = r${delimitador}sem fechamento" "NO_STRING")
+        verificar_par("string_simples_${delimitador}"
+            "var x = ${delimitador}$x${delimitador};"
+            "var x = ${delimitador}sem fechamento" "NO_INTERPOLACAO")
+        verificar_par("string_interpolada_${delimitador}"
+            "var x = ${delimitador}a\${x}b\${y}c${delimitador};"
+            "var x = ${delimitador}a\${x}b\${}c${delimitador};" "NO_INTERPOLACAO")
+    endforeach()
+endforeach()
+
+foreach(op IN ITEMS "=" "*=" "/=" "~/=" "%=" "+=" "-=" "<<=" ">>>=" ">>=" "&=" "^=" "|=" "??=")
+    verificar_par("atribuicao_${op}"
+        "void f() { obj?.campo[i] ${op} v; }"
+        "void f() { obj?.campo[i] ${op} ; }" "NO_ATRIBUICAO")
+endforeach()
+foreach(op IN ITEMS "*" "/" "~/" "%" "+" "-" "<<" ">>>" ">>" ">=" ">" "<=" "<" "==" "!=" "&" "^" "|" "&&" "||" "??")
+    verificar_par("binario_${op}" "var x = a ${op} b;" "var x = a ${op};" "NO_OPERACAO")
+endforeach()
+function(verificar_seletor seletor categoria)
+    verificar_par("seletor_${seletor}" "var x = obj${seletor};"
+        "var x = obj${seletor}.;" "${categoria}")
+endfunction()
+verificar_seletor("!" NO_OPERACAO)
+foreach(seletor IN ITEMS ".m" "?.m" "[i]" "?[i]" "<T>")
+    verificar_seletor("${seletor}" NO_ACESSO)
+endforeach()
+foreach(seletor IN ITEMS "()" "<T>()")
+    verificar_seletor("${seletor}" NO_CHAMADA)
+endforeach()

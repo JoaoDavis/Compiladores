@@ -2440,6 +2440,10 @@ static NoSintatico *completar_variavel(Parser *p, NoSintatico *no, int tem_tipo,
     tardio = tomar(p, "late");
     if (tardio) tem_tipo = 1;
     constante = aceita(p, "const");
+    if (tardio && constante) {
+        erro(p, "final, var ou tipo", "late nao permite const");
+        no->recuperado = 1;
+    }
     if (aceita(p, "var") || aceita(p, "final") || aceita(p, "const")) {
         int inferido = aceita(p, "var");
         consumir(p);
@@ -2757,7 +2761,7 @@ static NoSintatico *funcao_ou_membro(Parser *p, const Token *dono) {
     while (aceita(p, "@")) filho(p, no, anotacao(p));
     while ((aceita(p, "augment") || aceita(p, "static") || aceita(p, "external") ||
            aceita(p, "abstract") || aceita(p, "covariant")) &&
-           (!membro || !nome_de_metodo(p))) {
+           !nome_de_metodo(p)) {
         if (aceita(p, "external")) {
             if (externo || estatico || abstrato || covariante) no->recuperado = 1;
             externo = 1;
@@ -2774,7 +2778,9 @@ static NoSintatico *funcao_ou_membro(Parser *p, const Token *dono) {
         ++modificadores;
         consumir(p);
     }
-    if (no->recuperado) erro(p, "modificadores permitidos", "Modificadores de membro invalidos");
+    if (!membro && (estatico || abstrato || covariante)) no->recuperado = 1;
+    if (no->recuperado)
+        erro(p, "modificadores permitidos", "Modificadores de declaracao invalidos");
     constante = membro && aceita(p, "const") && !estatico;
     if (constante) consumir(p);
     factory = marcador_seguido_de_nome(p, "factory") && tomar(p, "factory");
@@ -2785,7 +2791,8 @@ static NoSintatico *funcao_ou_membro(Parser *p, const Token *dono) {
     if (!constante && !factory && (aceita(p, "late") || aceita(p, "final") ||
         aceita(p, "const") || aceita(p, "var")) &&
         !(membro && aceita(p, "late") && nome_de_metodo(p))) {
-        if (membro) return campo_com_modificador(p, no, estatico, externo, abstrato, covariante);
+        if (membro || externo)
+            return campo_com_modificador(p, no, estatico, externo, abstrato, covariante);
         no->tipo = NO_VARIAVEL;
         return completar_variavel(p, no, 0, 0);
     }

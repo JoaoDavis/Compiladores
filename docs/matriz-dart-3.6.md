@@ -36,10 +36,19 @@ indica a cobertura correspondente na API pública em
 | `compoundAssignmentOperator`, `cascade`, `conditionalExpression`, `argumentPart`. Deslocamento com atribuição, cascata nula, condicional e chamada com genéricos aninhados | `expressoes` | [Matriz de expressões](matriz-expressoes.md) |
 | `NUMBER`, `HEX_NUMBER`, `DIGITS`, `HEX_DIGITS`, `EXPONENT`. Fração sem inteiro, expoente com sinal, separadores consecutivos e rejeição de separador final | `numeros` | Testes numéricos em `main` e `verificar_unidade_combinada` |
 | `stringLiteral`, `singleLineString`, `multiLineString`. Segmentos adjacentes, string bruta e interpolação curta e por expressão | `strings` | `verificar_formas_de_interpolacao` e `verificar_interpolacoes_mistas` |
+| `singleLineString`, `multiLineString`. Brutas, interpolação curta e dois segmentos de interpolação por expressão, com aspas simples e duplas, simples e triplas | `string_bruta_*`, `string_simples_*`, `string_interpolada_*` | `verificar_aspas_de_string` e `verificar_linha_interpolacao_multilinha` |
+| `topLevelDefinition`, `finalVarOrType`, `identifierList`. Variáveis externas sem inicializador, declarações tardias e identificadores em assinaturas | `external_variaveis`, `external_sem_inicializador`, `modificadores_superiores`, `late_superior` | Testes de declarações externas, tardias e nomes de função em `main` |
+| `classDeclaration`, `classMemberDeclaration`, `mixinDeclaration`, `enumType`, `enumEntry`, `extensionDeclaration`, `extensionTypeDeclaration`, `typeAlias`. Variantes com `augment` | `augment_class`, `augment_mixin`, `augment_enum`, `augment_extension`, `augment_extension_type`, `augment_superior` | Testes de declarações aumentadas em `main` |
+| `assignmentOperator`, `compoundAssignmentOperator`, `equalityOperator`, `relationalOperator`, `shiftOperator`, `additiveOperator`, `multiplicativeOperator`, `bitwiseOperator`. Operadores em atribuição e expressão binária | `atribuicao_*`, `binario_*` | [Matriz de expressões](matriz-expressoes.md) |
+| `selector`, `assignableSelector`, `unconditionalAssignableSelector`, `argumentPart`. Asserção de nulidade, acesso, indexação, chamada e argumentos de tipo | `seletor_*` | [Matriz de expressões](matriz-expressoes.md) |
 
 O caso `fim_diretiva` verifica a inserção recuperável do ponto e vírgula
 de uma importação. A CLI e a API confirmam que a declaração seguinte
 permanece na AST.
+
+O caso `escape_invalido` verifica que uma string simples com escape malformado
+mantém a faixa na AST e a função seguinte permanece disponível. O erro é
+reportado pelo lexer sem um segundo diagnóstico sintático.
 
 ## Diferenças corrigidas
 
@@ -55,6 +64,10 @@ permanece na AST.
 - Palavras de diretiva antes de uma assinatura podem ser identificadores
   embutidos de função. Já o prefixo após `as` precisa obedecer à produção
   mais restrita `typeIdentifier`.
+- Na unidade superior, `external` admite variáveis sem inicializador e sem
+  `late` ou `const`. Antes de uma lista de parâmetros, palavras como
+  `external` e `augment` podem nomear funções. A análise usa o contexto da
+  declaração para distinguir os dois usos e preservar a AST recuperada.
 
 ## Unidades combinadas
 
@@ -72,9 +85,9 @@ permanece na AST.
 
 ## Cobertura pendente
 
-A matriz registra amostras por família. O inventário e a verificação
-individual de todas as alternativas da gramática ainda estão pendentes,
-incluindo as formas de literais de string delimitadas por aspas triplas,
-as variantes de declarações aumentadas e as combinações de operadores e
-seletores. O comparador opcional com o parser do SDK cobre um corpus adicional
-de expressões. [Como executar o comparador](../tools/conformidade/README.md)
+A matriz registra os pares executados pela suíte. A rastreabilidade
+individual de todas as alternativas da gramática continua pendente. Por
+exemplo, os casos de operadores e seletores verificam as formas isoladas e
+algumas composições, como atribuição após acesso nulo e indexação. O
+comparador opcional com o parser do SDK cobre um corpus adicional de
+expressões. [Como executar o comparador](../tools/conformidade/README.md)

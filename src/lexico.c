@@ -251,10 +251,8 @@ static void string(Scanner *a, int bruta) {
             erro(a,"INTERPOLACAO_NAO_TERMINADA","Interpolacao nao terminada",erro_inicio,erro_linha);
         else erro(a,"STRING_NAO_TERMINADA","String nao terminada",ini,linha);
     }
-    if (interpolada) {
-        a->r->quantidade_tokens=primeiro_token;
-        token(a,"STRING_INCOMPLETA",ini,linha);
-    }
+    a->r->quantidade_tokens=primeiro_token;
+    token(a,"STRING_INCOMPLETA",ini,linha);
 }
 
 static int utf8(Scanner *a) {

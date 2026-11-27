@@ -388,6 +388,64 @@ static void verificar_linha_interpolacao_multilinha(void) {
     liberar_resultado_lexico(&lexico);
 }
 
+static void verificar_aspas_de_string(void) {
+    static const char *const delimitadores[] = {"'", "\"", "'''", "\"\"\""};
+    size_t i;
+    for (i = 0; i < sizeof(delimitadores) / sizeof(delimitadores[0]); ++i) {
+        const char *aspas = delimitadores[i];
+        char fonte[128];
+        ResultadoLexico lexico;
+        ResultadoSintatico sintatico;
+        const NoSintatico *bruta, *interpolada, *primeira, *segunda;
+        size_t inicio, fim;
+
+        snprintf(fonte, sizeof(fonte), "var x = r%s${r.}%s; var y = %sa${x}b${y}c%s;",
+                 aspas, aspas, aspas, aspas);
+        VERIFICAR(analisar_lexico((const unsigned char *)fonte, strlen(fonte), &lexico));
+        VERIFICAR(analisar_sintatico((const unsigned char *)fonte, strlen(fonte),
+                                    &lexico, &sintatico));
+        VERIFICAR(sintatico.valido);
+        inicio = strlen("var x = ");
+        fim = (size_t)(strchr(fonte, ';') - fonte);
+        bruta = procurar_faixa(sintatico.raiz, NO_STRING, inicio, fim);
+        VERIFICAR(bruta && bruta->quantidade_filhos == 1);
+        VERIFICAR(bruta->filhos[0]->tipo == NO_LITERAL);
+        inicio = fim + strlen("; var y = ");
+        fim = strlen(fonte) - 1;
+        interpolada = procurar_faixa(sintatico.raiz, NO_STRING, inicio, fim);
+        VERIFICAR(interpolada && interpolada->quantidade_filhos == 5);
+        inicio = (size_t)(strstr(fonte, "${x}") - fonte);
+        primeira = procurar_faixa(interpolada, NO_INTERPOLACAO, inicio, inicio + 4);
+        inicio = (size_t)(strstr(fonte, "${y}") - fonte);
+        segunda = procurar_faixa(interpolada, NO_INTERPOLACAO, inicio, inicio + 4);
+        VERIFICAR(primeira && primeira->quantidade_filhos == 1);
+        VERIFICAR(segunda && segunda->quantidade_filhos == 1);
+        liberar_resultado_sintatico(&sintatico);
+        liberar_resultado_lexico(&lexico);
+    }
+}
+
+static void verificar_string_com_escape_invalido(void) {
+    const char *fonte = "var x = '\\xQ'; void ok() {}";
+    const NoSintatico *string;
+    ResultadoLexico lexico;
+    ResultadoSintatico sintatico;
+
+    VERIFICAR(analisar_lexico((const unsigned char *)fonte, strlen(fonte), &lexico));
+    VERIFICAR(lexico.quantidade_erros == 1);
+    VERIFICAR(strcmp(lexico.erros[0].codigo, "ESCAPE_INVALIDO") == 0);
+    VERIFICAR(analisar_sintatico((const unsigned char *)fonte, strlen(fonte),
+                                &lexico, &sintatico));
+    VERIFICAR(!sintatico.valido && sintatico.quantidade_erros == 0);
+    string = procurar_faixa(sintatico.raiz, NO_STRING, 8, 13);
+    VERIFICAR(string && string->recuperado);
+    VERIFICAR(sintatico.raiz->quantidade_filhos == 2);
+    VERIFICAR(sintatico.raiz->filhos[1]->tipo == NO_FUNCAO);
+    VERIFICAR(!sintatico.raiz->filhos[1]->recuperado);
+    liberar_resultado_sintatico(&sintatico);
+    liberar_resultado_lexico(&lexico);
+}
+
 static void verificar_genericos_e_deslocamento(void) {
     const char *fonte = "void f() { Map<String, List<Box<int>>> x = {}; "
                         "var y = a >> b; var z = a >>> b; }";
@@ -1823,6 +1881,8 @@ int main(int argc, char **argv) {
     verificar_familia("void f() { const (a,) = b; print(1); }", 0, NO_CHAMADA);
     verificar_familia("void f() { var x = const [a] = b; print(1); }", 0, NO_CHAMADA);
     verificar_linha_interpolacao_multilinha();
+    verificar_aspas_de_string();
+    verificar_string_com_escape_invalido();
     verificar_familia("void f() { a.this; print(1); }", 0, NO_CHAMADA);
     verificar_familia("void f() { a?.new; print(1); }", 0, NO_CHAMADA);
     verificar_familia("void f() { a().new; print(1); }", 0, NO_CHAMADA);
@@ -1878,6 +1938,17 @@ int main(int argc, char **argv) {
     verificar_familia("value; void ok() {}", 0, NO_FUNCAO);
     verificar_familia("void f() = target; void ok() {}", 0, NO_FUNCAO);
     verificar_familia("external int f() {} void ok() {}", 0, NO_FUNCAO);
+    verificar_familia("external final Unknown x, y; external var z;", 1, NO_VARIAVEL);
+    verificar_familia("external const x; void ok() {}", 0, NO_FUNCAO);
+    verificar_familia("external late final int x;", 0, NO_VARIAVEL);
+    verificar_familia("external final int x = 1;", 0, NO_VARIAVEL);
+    verificar_familia("external(int x) {} augment() {} static<T>() {} abstract() {} covariant() {}",
+                      1, NO_FUNCAO);
+    verificar_familia("external(int x, int y) {} external (int, int) f();",
+                      1, NO_FUNCAO);
+    verificar_familia("static int f() {} void ok() {}", 0, NO_FUNCAO);
+    verificar_familia("abstract int x; covariant int y; static final z;", 0, NO_VARIAVEL);
+    verificar_familia("late const x = 0; void ok() {}", 0, NO_VARIAVEL);
     verificar_familia("typedef F = void Function(\nvoid ok() {}", 0, NO_FUNCAO);
     verificar_familia("typedef Missing; void ok() {}", 0, NO_FUNCAO);
     verificar_familia("void outer() { (int, String) pair() => value; }", 1, NO_FUNCAO);
@@ -2058,6 +2129,14 @@ int main(int argc, char **argv) {
     verificar_familia("extension on<T extends A> on T {}", 1, NO_EXTENSAO);
     verificar_familia("augment extension E {}", 1, NO_EXTENSAO);
     verificar_familia("augment extension type Id implements I {}", 1, NO_EXTENSAO_TIPO);
+    verificar_familia("augment class C<T> with M { augment C(); augment int x; }",
+                      1, NO_CONSTRUTOR);
+    verificar_familia("augment base mixin M on A, B {}", 1, NO_MIXIN);
+    verificar_familia("augment enum E<T> with M implements I { augment a<T>.new(), b; }",
+                      1, NO_ENTRADA_ENUM);
+    verificar_familia("augment typedef T = Unknown; augment int f() => 1;", 1, NO_TYPEDEF);
+    verificar_familia("augment class C = B with M; void ok() {}", 0, NO_FUNCAO);
+    verificar_familia("augment enum E {} void ok() {}", 0, NO_FUNCAO);
     verificar_familia("extension type Id(int x, int y) {}", 0, NO_EXTENSAO_TIPO);
     verificar_familia("class C implements I extends B {}", 0, NO_CLASSE);
     verificar_familia("class C extends B, D {}", 0, NO_CLASSE);
