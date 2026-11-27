@@ -217,6 +217,34 @@ expressions += ['[for (' + init + '; ok; next()) x]'
                              'final <int>[x] = itens', 'late final x = item',
                              'covariant var x = item', 'obj.get()', 'late = item',
                              'a, b', 'a +']]
+typed_patterns = ['x as void', 'x as void Function()?', 'x as dynamic',
+                  'x as T as U', 'x?', '(x,y)', 'C.x', 'T? x', 'p.T? x',
+                  '(int,int) x', 'T as', 'var x', 'final int x',
+                  'void(:x)', 'var C(x)', 'final 1', '[var [x]]', '[x: y]', '[:x]']
+expressions += ['switch (v) { ' + pattern + guard + ' => x }'
+                for pattern in typed_patterns
+                for guard in ['', ' when ok', ' when y is T?', ' when']]
+expressions += ['switch (v) { T when when ok => v }']
+expressions += ['switch (v) { x when when ' + tail + ' => x }'
+                for tail in ['', '< y', '!', '++', 'as T']]
+expressions += ['switch (v) { ' + name + ' => x }'
+                for name in ['get.foo', 'p.get.x', 'p.get.new', 'Function.foo',
+                             'p.get', 'p.T.new']]
+formal_signatures = ['(p.T x)', '((T,T) x)', '(T? x)', '(@A p.T x)',
+                     '(required a)', '({x: 1})', '([x: 1])', '([x = 1], y)',
+                     '(var T x)', '(a, [b], {c})', '(a<T>)', '(int a<T>)',
+                     '(late)', '(late x)', '(late T x)', '({required})',
+                     '(covariant this.x)', '(var this.x())', '(final super.x)',
+                     '(Function() x)', '(T Function())',
+                     '({required (T,U) x})', '([covariant (T,U) x])',
+                     '(late (T,U) x)', '(T Function(@A int) x)',
+                     '(int callback<T>(T a)?)',
+                     '<@A T>()', '<@A(1 > 0) T>()', '<@A.x<T>() T>()',
+                     '<T?>()', '<p.T>()', '<void>()', '<List<T>>()',
+                     '<T extends void>()']
+expressions += [params + body for params in formal_signatures
+                for body in [' => x', ' async => x', ' { return x; }']]
+expressions += ['f<Function(@A int)>()', 'switch (v) { var x when => x }']
 data = '\n'.join(expressions) + '\n'
 reference = subprocess.run(['java', '-cp', 'build/antlr-dart;build/antlr-4.9.3-complete.jar', 'ProbeLote'],
                            input=data, capture_output=True, text=True, encoding='utf-8', errors='replace', check=True)

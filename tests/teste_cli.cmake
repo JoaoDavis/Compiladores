@@ -6,7 +6,11 @@ foreach(expressao
         "await.C<int>.new()" "p.when<int>.new" "p.get()" "throw (a++).x"
         "(a, name: b)" "<int>[1, ...xs]" "{'a': 1}"
         "switch (v) { _ => 1 }" "switch (v) { {items?[i]: x} => x }"
+        "switch (v) { x as void => x, T? y => y, (int,int) r => r }"
+        "switch (v) { x? when ok => x, C.x when ok => v }"
         "(int x) => x + 1" "await f()"
+        "(@A p.T a, T? b, (int,int) c) => a" "<@A T extends num>(T x) => x"
+        "(T Function()) => x" "(late T x) => x"
         "flag ? [for (var x in obj..items) x] : []"
         "[for (@A p.T x = item; ok; next()) x]"
         "[for (var p.Ponto<int>(:x) = ponto; ok; next()) x]"
@@ -17,6 +21,40 @@ foreach(expressao
         message(FATAL_ERROR "CLI rejeitou expressao valida ${expressao}: ${saida}")
     endif()
 endforeach()
+
+file(WRITE "${entrada}" [=[
+void f() {
+    var a = (required x) => x;
+    var b = (p.T x) => x;
+    var c = <T extends void>() => x;
+    var d = <@A T>(T x) => x;
+}
+]=])
+execute_process(COMMAND "${PROGRAMA}" "${entrada}" RESULT_VARIABLE status OUTPUT_VARIABLE saida)
+string(REGEX MATCH "${padrao_diagnosticos}" diagnosticos "${saida}")
+if(NOT status EQUAL 0 OR NOT diagnosticos MATCHES "\n2 *\\|[^\n]*Required exige parametro nomeado"
+   OR NOT diagnosticos MATCHES "\n4 *\\|[^\n]*Limite invalido no parametro de tipo"
+   OR diagnosticos MATCHES "\n[35] *\\|"
+   OR NOT saida MATCHES "Resultado: sintaxe invalida")
+    message(FATAL_ERROR "CLI nao recuperou apos assinatura invalida: ${saida}")
+endif()
+
+file(WRITE "${entrada}" [=[
+void f() {
+    var a = switch (v) { [x: y] => x };
+    var b = switch (v) { x? when ok => x };
+    var c = switch (v) { [var [x]] => x };
+    var d = switch (v) { x as void Function()? => x };
+}
+]=])
+execute_process(COMMAND "${PROGRAMA}" "${entrada}" RESULT_VARIABLE status OUTPUT_VARIABLE saida)
+string(REGEX MATCH "${padrao_diagnosticos}" diagnosticos "${saida}")
+if(NOT status EQUAL 0 OR NOT diagnosticos MATCHES "\n2 *\\|[^\n]*Campo nomeado invalido"
+   OR NOT diagnosticos MATCHES "\n4 *\\|[^\n]*Modificador exige variavel"
+   OR diagnosticos MATCHES "\n[35] *\\|"
+   OR NOT saida MATCHES "Resultado: sintaxe invalida")
+    message(FATAL_ERROR "CLI nao recuperou apos padrao invalido: ${saida}")
+endif()
 
 file(WRITE "${entrada}" [=[
 void f() {

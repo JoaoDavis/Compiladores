@@ -156,9 +156,13 @@ static void verificar_expressao(const char *fonte, const char *trecho,
     VERIFICAR(no && no->quantidade_filhos == 2);
     VERIFICAR(no->filhos[0]->tipo == esquerda);
     VERIFICAR(no->filhos[1]->tipo == direita);
-    VERIFICAR(no->operador_fim - no->operador_inicio == strlen(operador));
-    VERIFICAR(memcmp(fonte + no->operador_inicio, operador,
-                    strlen(operador)) == 0);
+    if (operador) {
+        VERIFICAR(no->operador_fim - no->operador_inicio == strlen(operador));
+        VERIFICAR(memcmp(fonte + no->operador_inicio, operador,
+                        strlen(operador)) == 0);
+    } else {
+        VERIFICAR(no->operador_inicio == 0 && no->operador_fim == 0);
+    }
     liberar_resultado_sintatico(&sintatico);
     liberar_resultado_lexico(&lexico);
 }
@@ -888,7 +892,12 @@ static void verificar_recuperacao_elementos_colecao(void) {
         "[for (var (x) as T in itens) x]",
         "[for (var P(x) || y in itens) x]",
         "[if (v case {...var x}) x]",
-        "switch (v) { (...x,) => x }"
+        "switch (v) { (...x,) => x }",
+        "switch (v) { [x: y] => x }",
+        "switch (v) { [var [x]] => x }",
+        "switch (v) { final 1 => x }",
+        "switch (v) { void(:x) => x }",
+        "switch (v) { p.get.new => x }"
     };
     size_t i;
     for (i = 0; i < sizeof casos / sizeof casos[0]; ++i) {
@@ -937,7 +946,63 @@ static void verificar_recuperacao_elementos_colecao(void) {
                         "a = b", NO_ATRIBUICAO, NO_NOME, NO_NOME, "=");
 }
 
+static void verificar_tipos_em_padroes(void) {
+    verificar_expressao("void f() { var r = switch (v) { x as void => x }; }",
+                        "x as void", NO_PADRAO, NO_NOME, NO_TIPO, "as");
+    verificar_expressao("void f() { var r = switch (v) { x as void Function()? => x }; }",
+                        "x as void Function()?", NO_PADRAO, NO_NOME, NO_TIPO, "as");
+    verificar_expressao("void f() { var r = switch (v) { T? x => x, (int,int) y => y }; }",
+                        "T? x", NO_PADRAO, NO_TIPO, NO_NOME, NULL);
+    verificar_expressao("void f() { var r = switch (v) { T? x => x, (int,int) y => y }; }",
+                        "(int,int) y", NO_PADRAO, NO_TIPO, NO_NOME, NULL);
+    verificar_familia("void f() { var r = switch (v) {"
+                      "x? when ok => x, (x,y) when ok => y, C.x when ok => v,"
+                      "T when when ok => v, T as => v, T as when ok => v,"
+                      "x when when => v }; }", 1, NO_SWITCH);
+}
+
+static void verificar_assinaturas_anonimas(void) {
+    const char *fonte = "void f() { var g = (@A p.T a, T? b, (int,int) c) => a; }";
+    const char *assinatura = strstr(fonte, "(@A");
+    const char *tipos[] = {"p.T", "T?", "(int,int)"};
+    const NoSintatico *funcao, *lista;
+    size_t i;
+    ResultadoLexico lexico;
+    ResultadoSintatico sintatico;
+    VERIFICAR(analisar_lexico((const unsigned char *)fonte, strlen(fonte), &lexico));
+    VERIFICAR(analisar_sintatico((const unsigned char *)fonte, strlen(fonte),
+                                &lexico, &sintatico));
+    VERIFICAR(sintatico.valido);
+    funcao = procurar_faixa(sintatico.raiz, NO_FUNCAO, (size_t)(assinatura - fonte),
+                           (size_t)(strchr(assinatura, ';') - fonte));
+    VERIFICAR(funcao && funcao->quantidade_filhos == 2);
+    lista = funcao->filhos[0];
+    VERIFICAR(lista->tipo == NO_PARAMETRO && lista->quantidade_filhos == 3);
+    for (i = 0; i < 3; ++i) {
+        const NoSintatico *parametro = lista->filhos[i];
+        const NoSintatico *tipo;
+        size_t indice_tipo = i == 0 ? 1 : 0;
+        VERIFICAR(parametro->tipo == NO_PARAMETRO &&
+                  parametro->quantidade_filhos == indice_tipo + 2);
+        if (indice_tipo) VERIFICAR(parametro->filhos[0]->tipo == NO_ANOTACAO);
+        tipo = parametro->filhos[indice_tipo];
+        VERIFICAR(tipo->tipo == NO_TIPO && tipo->fim - tipo->inicio == strlen(tipos[i]));
+        VERIFICAR(memcmp(fonte + tipo->inicio, tipos[i], strlen(tipos[i])) == 0);
+        VERIFICAR(parametro->filhos[parametro->quantidade_filhos - 1]->tipo == NO_NOME);
+    }
+    liberar_resultado_sintatico(&sintatico);
+    liberar_resultado_lexico(&lexico);
+    verificar_familia("void f() { var g = <@A T extends num>(T x) => x; }",
+                      1, NO_FUNCAO);
+    verificar("void f() { var g = (required a) => a; }", 0, 1, 1, 1);
+    verificar("void f() { var g = ({x: 1}) => x; }", 0, 1, 1, 1);
+    verificar("void f() { var g = (var T x) => x; }", 0, 1, 1, 1);
+    verificar("void f() { var g = <T extends void>() => x; }", 0, 1, 1, 1);
+}
+
 int main(void) {
+    verificar_tipos_em_padroes();
+    verificar_assinaturas_anonimas();
     verificar_estrutura_for_em_colecao();
     verificar_recuperacao_elementos_colecao();
     verificar_operadores_maior_separados();
