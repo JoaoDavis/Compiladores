@@ -509,6 +509,32 @@ static void verificar_argumento_nomeado(void) {
     liberar_resultado_lexico(&lexico);
 }
 
+static void verificar_chamada_generica(void) {
+    const char *fonte = "void f() { var x = g<List<int>>(a, name: b); }";
+    const char *trecho = "g<List<int>>(a, name: b)";
+    const char *inicio = strstr(fonte, trecho);
+    const NoSintatico *chamada, *argumentos, *nomeado;
+    ResultadoLexico lexico;
+    ResultadoSintatico sintatico;
+    VERIFICAR(analisar_lexico((const unsigned char *)fonte, strlen(fonte), &lexico));
+    VERIFICAR(analisar_sintatico((const unsigned char *)fonte, strlen(fonte), &lexico, &sintatico));
+    VERIFICAR(sintatico.valido && inicio);
+    chamada = procurar_faixa(sintatico.raiz, NO_CHAMADA, (size_t)(inicio - fonte),
+                             (size_t)(inicio - fonte) + strlen(trecho));
+    VERIFICAR(chamada && chamada->quantidade_filhos == 3);
+    VERIFICAR(chamada->filhos[0]->tipo == NO_NOME && chamada->filhos[1]->tipo == NO_TIPO);
+    argumentos = chamada->filhos[2];
+    VERIFICAR(argumentos->tipo == NO_PARAMETRO && argumentos->quantidade_filhos == 2);
+    VERIFICAR(argumentos->filhos[0]->tipo == NO_NOME);
+    nomeado = argumentos->filhos[1];
+    VERIFICAR(nomeado->tipo == NO_PARAMETRO && nomeado->quantidade_filhos == 2);
+    VERIFICAR(nomeado->filhos[0]->tipo == NO_NOME && nomeado->filhos[1]->tipo == NO_NOME);
+    VERIFICAR(chamada->operador_inicio == (size_t)(strstr(inicio, "(a,") - fonte));
+    VERIFICAR(chamada->operador_fim == chamada->operador_inicio + 1);
+    liberar_resultado_sintatico(&sintatico);
+    liberar_resultado_lexico(&lexico);
+}
+
 static void verificar_campo_nomeado_registro(void) {
     const char *fonte = "void f() { var r = (a, name: b + c); }";
     const char *registro_texto = "(a, name: b + c)";
@@ -713,7 +739,59 @@ static void verificar_unarios_incompletos(void) {
     }
 }
 
+static void verificar_faixas_literais(void) {
+    static const struct { const char *texto; TipoNoSintatico tipo; } casos[] = {
+        {"null", NO_LITERAL}, {"true", NO_LITERAL}, {"false", NO_LITERAL},
+        {"42", NO_LITERAL}, {"0xFF_01", NO_LITERAL}, {".5", NO_LITERAL},
+        {"1.2e-3", NO_LITERAL}, {"#foo.bar", NO_LITERAL}, {"#[]=", NO_LITERAL},
+        {"'texto'", NO_STRING}, {"r'crua'", NO_STRING}, {"[1, 2]", NO_COLECAO},
+        {"{'a': 1}", NO_COLECAO}, {"(1,)", NO_REGISTRO}, {"(nome: 1)", NO_REGISTRO}
+    };
+    size_t i;
+    for (i = 0; i < sizeof(casos) / sizeof(casos[0]); ++i) {
+        char fonte[128];
+        const char *inicio;
+        const NoSintatico *no;
+        ResultadoLexico lexico;
+        ResultadoSintatico sintatico;
+        snprintf(fonte, sizeof(fonte), "void f() {\n var x = %s; }", casos[i].texto);
+        inicio = strstr(fonte, casos[i].texto);
+        VERIFICAR(inicio && analisar_lexico((const unsigned char *)fonte, strlen(fonte), &lexico));
+        VERIFICAR(analisar_sintatico((const unsigned char *)fonte, strlen(fonte), &lexico, &sintatico));
+        VERIFICAR(sintatico.valido);
+        no = procurar_faixa(sintatico.raiz, casos[i].tipo, (size_t)(inicio - fonte),
+                            (size_t)(inicio - fonte) + strlen(casos[i].texto));
+        VERIFICAR(no && no->linha == 2 && !no->recuperado);
+        liberar_resultado_sintatico(&sintatico);
+        liberar_resultado_lexico(&lexico);
+    }
+}
+
 int main(void) {
+    verificar_expressao("void f() { var x = a is T? Function() Function(); }",
+                       "a is T? Function() Function()", NO_OPERACAO, NO_NOME, NO_TIPO, "is");
+    verificar_familia("void f() { var x = a is T? ..method(); }", 1, NO_CASCATA);
+    verificar_expressao("void f() { var x = a is T? ..method(); }", "a is T? ..method()",
+                       NO_CASCATA, NO_OPERACAO, NO_CHAMADA, "..");
+    verificar_expressao("void f() { var x = a is T? ..method(); }", "a is T?",
+                       NO_OPERACAO, NO_NOME, NO_TIPO, "is");
+    verificar_familia("void f() { var x = a is List<T?>? ?..method(); }", 1, NO_CASCATA);
+    verificar_familia("void f() { var x = flag ? a is T? : b; }", 1, NO_CONDICIONAL);
+    verificar_familia("void f() { var x = switch (v) { _ when a is T? => b }; }", 1, NO_SWITCH);
+    verificar_expressao("void f() { var x = a + b is T; }", "a + b is T",
+                       NO_OPERACAO, NO_OPERACAO, NO_TIPO, "is");
+    verificar_expressao("void f() { var x = a == b is T; }", "a == b is T",
+                       NO_OPERACAO, NO_NOME, NO_OPERACAO, "==");
+    verificar_expressao("void f() { var x = a == b is T; }", "b is T",
+                       NO_OPERACAO, NO_NOME, NO_TIPO, "is");
+    verificar_expressao("void f() { var x = a is! T == b; }", "a is! T == b",
+                       NO_OPERACAO, NO_OPERACAO, NO_NOME, "==");
+    verificar_expressao("void f() { var x = a as T ?? b; }", "a as T ?? b",
+                       NO_OPERACAO, NO_OPERACAO, NO_NOME, "??");
+    verificar_expressao("void f() { var x = a as T ?? b; }", "a as T",
+                       NO_OPERACAO, NO_NOME, NO_TIPO, "as");
+    verificar_faixas_literais();
+    verificar_chamada_generica();
     verificar_familia("void f() { var x = a is T? && b; }", 1, NO_OPERACAO);
     verificar_familia("void f() { var x = a is List<T?> && b; }", 1, NO_OPERACAO);
     verificar_expressao("void f() { var x = a is List<T?> && b; }", "a is List<T?> && b",

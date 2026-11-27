@@ -12,7 +12,7 @@ certifica conformidade integral da issue #5.
 | Incremento | Nomes e acessos válidos; literal, coleção e agrupamentos inválidos | Demais seletores, posições, faixas e CLI |
 | Instanciação explícita | Argumentos obrigatórios, faixa de chamada, recuperação e CLI | Designações e argumentos genéricos e nomeados |
 | Cascatas e seletores | Exemplos de chamadas, índices, atribuições, aninhamento, cascata nula e `f<int> + 1` junto de comparações | Todas as alternativas e combinações da gramática, faixas e recuperação; auditar a desambiguação de genéricos e tipos complexos |
-| Primárias, literais, funções e `switch` | Exemplos representativos na API e na CLI; campos nomeados de registros têm nós próprios com nome e valor | Matriz de alternativas, entradas inválidas, AST e CLI |
+| Primárias, literais, funções e `switch` | API verifica categorias, faixas e linhas de literais; API e CLI incluem funções e `switch`; campos nomeados de registros têm nós próprios com nome e valor | Matriz de alternativas, entradas inválidas, AST e CLI |
 | Strings adjacentes e registros constantes | API verifica interpolação em segmento adjacente, mistura de `$nome` e `${expressão}` com faixas e registros constantes; CLI verifica aceitação e rejeição de `const (a)` | Conferir demais alternativas, faixas e recuperação |
 | Símbolos e funções anônimas | API e CLI verificam `#void`, operadores de símbolo, gerador `sync*` e rejeitam `#=`, `sync =>` e `async* =>` | Outros operadores e formas genéricas, AST e faixas |
 | Seletores e atribuições compostas | API e CLI rejeitam `a.[b]`, seletor após incremento e atribuição composta a padrão | Demais alternativas e recuperação aninhada |
@@ -24,7 +24,7 @@ certifica conformidade integral da issue #5.
 | `await` e `yield` contextuais | API e CLI verificam nomes em corpos síncronos, rejeição em corpos assíncronos e restauração em funções aninhadas; o parser ANTLR gerado de `Dart.g` confirma `await - a`, `await()`, `await[0]`, `await[0] = v`, `await[0]++` e `yield * a` | Outras ambiguidades e faixas com seletores aninhados |
 | Guardas em coleções e `switch` | API verifica filhos, faixas, funções em guardas e vinte níveis de aninhamento; CLI verifica aceitação e recuperação de guarda incompleta | Demais combinações de padrões, guardas e funções |
 
-Foi executada uma comparação adicional de validade de 3.107 combinações de
+Foi executada uma comparação adicional de validade de 3.882 combinações de
 operadores, atribuições, seletores, símbolos, coleções, registros, funções e padrões contra o parser ANTLR 4.9.3 gerado da
 gramática fixada; após as correções, não houve divergências nesse conjunto.
 O [procedimento de reprodução](../tools/conformidade/README.md) e o corpus estão

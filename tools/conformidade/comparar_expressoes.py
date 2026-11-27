@@ -100,6 +100,12 @@ outer_patterns = ['(a)', '(a,b)', '(:a)', '[a,...b]', '<int>[a,b]', "{'a':a}",
 expressions += [pattern + op + right for pattern in outer_patterns
                 for op in [' = ', ' += ', ' ??= ']
                 for right in ['value', 'a = b', 'throw e', 'obj..x', '']]
+member_names = ['foo', 'new', 'this', 'super', 'await', 'yield', 'get', 'set',
+                'when', 'async', 'sync', 'class', 'void']
+expressions += [base + selector + member + suffix
+                for base in ['obj', 'C<T>', 'obj()', 'super']
+                for selector in ['.', '?.', '..', '?..']
+                for member in member_names for suffix in ['', '()', ' = value']]
 type_tests = ['is T', 'is! T', 'as T', 'is void Function(int)', 'as List<int>', 'is void',
               'is T?', 'as T?', 'is void Function(int)?', 'is List<T?>']
 binary_ops = ['*', '/', '~/', '%', '+', '-', '<<', '>>', '>>>', '&', '^', '|',
@@ -108,6 +114,20 @@ expressions += ['a ' + test + ' ' + op + ' b' for test in type_tests for op in b
 expressions += ['a ' + op + ' b ' + test for op in binary_ops for test in type_tests]
 expressions += ['a ' + test + suffix for test in type_tests
                 for suffix in ['.x', '?.x', '[0]', '?[0]', '()', '!', '++', '..x', '?..x', ' ? b : c']]
+expressions += ['a is ' + typ + ' ' + suffix for typ in ['T?', 'List<T?>?', 'void Function(int)?']
+                for suffix in ['..x', '?..x', '? b : c', '&& b', '== b', ';', '']]
+expressions += ['flag ? a is ' + typ + ' : b' for typ in ['T?', 'List<T?>?', 'void Function(int)?']]
+expressions += ['switch (v) { _ when a is ' + typ + ' => b }'
+                for typ in ['T?', 'List<T?>?', 'void Function(int)?']]
+expressions += ['a is T? ?? b', 'a is T?? b', 'a is T??? b', 'a as T? ?? b',
+                'a is T? ? b : c', 'a is T??b:c', 'f<T>=b', 'f<List<T>>=b']
+expressions += ['a is ' + typ for typ in ['T? Function()', 'T? Function(int)?',
+                                             'List<T?>? Function(String)', 'T? Function() Function()']]
+targets = ['a', 'a.b', 'a?.b', 'a[i]', 'a?[i]', 'f().x', '(a).x', 'super.x',
+           'a!', 'a!.x', 'f<T>', 'C.new', '(a)', '1', '[a]', 'f()']
+expressions += [prefix + target + suffix for target in targets
+                for prefix, suffix in [('', '++'), ('', '--'), ('++', ''), ('--', ''),
+                                       ('', ' = b'), ('', ' += b'), ('', ' ??= b')]]
 data = '\n'.join(expressions) + '\n'
 reference = subprocess.run(['java', '-cp', 'build/antlr-dart;build/antlr-4.9.3-complete.jar', 'ProbeLote'],
                            input=data, capture_output=True, text=True, encoding='utf-8', errors='replace', check=True)

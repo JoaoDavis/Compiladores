@@ -371,9 +371,12 @@ static int interrogacao_de_tipo(Parser *p) {
     if (!p->tipo_em_expressao || p->profundidade_tipo > 1) return 1;
     consumir(&seguinte);
     prec = precedencia(&seguinte);
-    return fim(&seguinte) || aceita(&seguinte, ")") || aceita(&seguinte, ";") ||
-           aceita(&seguinte, "?") || aceita(&seguinte, ",") ||
+    return aceita(&seguinte, "Function") ||
+           fim(&seguinte) || aceita(&seguinte, ")") || aceita(&seguinte, ";") ||
+           aceita(&seguinte, "?") || aceita(&seguinte, ",") || aceita(&seguinte, ":") ||
+           aceita(&seguinte, "=>") ||
            aceita(&seguinte, "]") || aceita(&seguinte, "}") ||
+           aceita(&seguinte, "..") || aceita(&seguinte, "?..") ||
            (prec > 0 && prec <= 8);
 }
 
@@ -411,7 +414,7 @@ static NoSintatico *tipo(Parser *p) {
         no->recuperado = 1;
     }
     while (interrogacao_de_tipo(p)) consumir(p);
-    if (tomar(p, "Function")) {
+    while (tomar(p, "Function")) {
         if (aceita(p, "<")) filho(p, no, lista_tipos(p, "<", ">"));
         if (exigir(p, "(", no)) {
             while (!fim(p) && !aceita(p, ")")) {

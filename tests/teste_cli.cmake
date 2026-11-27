@@ -27,7 +27,7 @@ execute_process(COMMAND "${PROGRAMA}" "${entrada}" RESULT_VARIABLE status OUTPUT
 if(NOT status EQUAL 0 OR NOT saida MATCHES "Resultado: sintaxe valida")
     message(FATAL_ERROR "CLI rejeitou identificadores contextuais: ${saida}")
 endif()
-file(WRITE "${entrada}" "void f() { var a = x is List<T?> && ok; var b = x is void Function(int) ? y : z; }")
+file(WRITE "${entrada}" "void f() { var a = x is List<T?> && ok; var b = x is void Function(int) ? y : z; var c = flag ? x is T? : y; var d = x is T? ..method(); }")
 execute_process(COMMAND "${PROGRAMA}" "${entrada}" RESULT_VARIABLE status OUTPUT_VARIABLE saida)
 if(NOT status EQUAL 0 OR NOT saida MATCHES "Resultado: sintaxe valida")
     message(FATAL_ERROR "CLI rejeitou tipos anulaveis ou condicional: ${saida}")
