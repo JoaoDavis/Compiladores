@@ -51,7 +51,8 @@ typedef enum {
     NO_OPERADOR,
     NO_INICIALIZADOR,
     NO_REDIRECIONAMENTO,
-    NO_GUARDA
+    NO_GUARDA,
+    NO_MODIFICADOR_FUNCAO
 } TipoNoSintatico;
 
 typedef struct NoSintatico {
@@ -87,7 +88,12 @@ typedef struct NoSintatico {
    parametros e, conforme a forma, NO_INICIALIZADOR ou NO_REDIRECIONAMENTO.
    Em NO_OPERADOR, a faixa do operador cobre o simbolo da assinatura.
    NO_GUARDA inclui o 'when' na faixa do no e na faixa do operador.
-   Seu unico filho e a expressao, e a guarda segue o NO_PADRAO. */
+   Seu unico filho e a expressao, e a guarda segue o NO_PADRAO.
+   NO_MODIFICADOR_FUNCAO e um filho sem descendentes antes do corpo;
+   sua faixa cobre 'async', 'async*' ou 'sync*'.
+   Em NO_FOR, a faixa do operador identifica 'await' quando presente.
+   Em um NO_COMANDO de yield, a faixa do operador cobre 'yield' ou
+   'yield*' e o filho e a expressao emitida. */
 
 typedef struct {
     size_t inicio, tamanho, linha;

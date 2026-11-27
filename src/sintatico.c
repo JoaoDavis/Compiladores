@@ -689,8 +689,6 @@ static NoSintatico *elemento_colecao(Parser *p) {
     } else if (aceita(p, "for") ||
                (aceita(p, "await") && proximo(p, "for"))) {
         item = novo(p, NO_FOR);
-        tomar(p, "await");
-        consumir(p);
         cabecalho_for(p, item);
         filho(p, item, elemento_colecao(p));
     } else if (aceita(p, "...") || aceita(p, "...?")) {
@@ -870,24 +868,37 @@ static NoSintatico *string_literal(Parser *p) {
     return no;
 }
 
-static void corpo_funcao_anonima(Parser *p, NoSintatico *no) {
+static void ler_corpo_funcao(Parser *p, NoSintatico *no, int anonima) {
     int contexto_anterior = p->contexto_async;
-    int assincrona = tomar(p, "async");
-    int sincrona = !assincrona && tomar(p, "sync");
-    int geradora = (assincrona || sincrona) && tomar(p, "*");
-    p->contexto_async = assincrona || sincrona;
-    if (sincrona && !geradora) {
-        erro(p, "*", "Gerador sincrono exige asterisco");
-        no->recuperado = 1;
+    int sincrona = aceita(p, "sync");
+    int modificada = sincrona || aceita(p, "async");
+    int geradora = 0;
+    p->contexto_async = modificada;
+    if (modificada) {
+        NoSintatico *modificador = novo(p, NO_MODIFICADOR_FUNCAO);
+        consumir(p);
+        geradora = tomar(p, "*");
+        encerrar(p, modificador);
+        if (sincrona && !geradora) {
+            erro(p, "*", "Gerador sincrono exige asterisco");
+            modificador->recuperado = 1;
+            no->recuperado = 1;
+        }
+        filho(p, no, modificador);
     }
-    if (tomar(p, "=>")) {
+    if (aceita(p, "=>")) {
         if (geradora || sincrona) {
             erro(p, "bloco", "Gerador exige corpo em bloco");
             no->recuperado = 1;
         }
+        consumir(p);
         filho(p, no, expressao(p, 1));
+        if (!anonima) exigir(p, ";", no);
     } else if (aceita(p, "{")) filho(p, no, comando(p));
-    else exigir(p, "corpo de funcao", no);
+    else if (modificada || anonima) {
+        exigir(p, modificada ? "corpo de funcao modificada" : "corpo de funcao", no);
+        if (!anonima) tomar(p, ";");
+    } else exigir(p, ";", no);
     p->contexto_async = contexto_anterior;
 }
 
@@ -941,8 +952,8 @@ static int palavra_async_como_nome(Parser *p) {
     if ((!aceita(p, "await") && !aceita(p, "yield")) || p->contexto_async) return 0;
     if (aceita(p, "yield") && proximo(p, "*")) return 0;
     consumir(&q);
-    if (aceita(p, "await") && aceita(&q, "-")) return 0;
-    if (aceita(p, "await") && (aceita(&q, "!") || aceita(&q, "++") || aceita(&q, "--"))) {
+    if (aceita(&q, "-")) return 0;
+    if (aceita(&q, "!") || aceita(&q, "++") || aceita(&q, "--")) {
         Parser seguinte = q;
         consumir(&seguinte);
         if (inicia_unario(&seguinte)) return 0;
@@ -1053,7 +1064,7 @@ static NoSintatico *primaria(Parser *p, int permite_seta) {
     } else if (fecha_parenteses_seguido_de_corpo(p, permite_seta)) {
         no = novo(p, NO_FUNCAO);
         filho(p, no, parametros(p));
-        corpo_funcao_anonima(p, no);
+        ler_corpo_funcao(p, no, 1);
         encerrar(p, no);
     } else if (aceita(p, "[") || aceita(p, "{")) {
         no = colecao(p, aceita(p, "[") ? "]" : "}");
@@ -1061,7 +1072,7 @@ static NoSintatico *primaria(Parser *p, int permite_seta) {
         no = novo(p, NO_FUNCAO);
         filho(p, no, lista_tipos(p, "<", ">"));
         filho(p, no, parametros(p));
-        corpo_funcao_anonima(p, no);
+        ler_corpo_funcao(p, no, 1);
         encerrar(p, no);
     } else if (aceita(p, "<")) {
         no = novo(p, NO_COLECAO);
@@ -2456,26 +2467,7 @@ static NoSintatico *variavel(Parser *p, int tem_tipo, int local) {
 }
 
 static NoSintatico *corpo_funcao(Parser *p, NoSintatico *no) {
-    int contexto_anterior = p->contexto_async;
-    int assincrona = tomar(p, "async");
-    int sincrona = !assincrona && tomar(p, "sync");
-    int geradora = (assincrona || sincrona) && tomar(p, "*");
-    p->contexto_async = assincrona || sincrona;
-    if (sincrona && !geradora) {
-        erro(p, "*", "Gerador sincrono exige asterisco");
-        no->recuperado = 1;
-    }
-    if (tomar(p, "=>")) {
-        if (sincrona || geradora) {
-            erro(p, "bloco", "Gerador exige corpo em bloco");
-            no->recuperado = 1;
-        }
-        filho(p, no, expressao(p, 1));
-        exigir(p, ";", no);
-    } else if (aceita(p, "{")) {
-        filho(p, no, comando(p));
-    } else exigir(p, ";", no);
-    p->contexto_async = contexto_anterior;
+    ler_corpo_funcao(p, no, 0);
     encerrar(p, no);
     return no;
 }
@@ -3342,6 +3334,11 @@ static void prefixo_for_in(Parser *p, NoSintatico *no, size_t separador) {
 }
 
 static NoSintatico *cabecalho_for(Parser *p, NoSintatico *no) {
+    if (aceita(p, "await")) {
+        marcar_operador(p, no);
+        consumir(p);
+    }
+    consumir(p); /* for */
     exigir(p, "(", no);
     size_t separador = separador_for_in(p);
     if (separador) {
@@ -3400,6 +3397,20 @@ static void bloco_de_excecao(Parser *p, NoSintatico *no) {
     else exigir(p, "{", no);
 }
 
+static int yield_como_comando(Parser *p) {
+    if (!aceita(p, "yield") || palavra_async_como_nome(p)) return 0;
+    if (nome(p)) {
+        /* Uma declaracao local pode usar yield como tipo fora de corpos marcados. */
+        Parser q = *p;
+        q.posicao = nome_apos_tipo(p, 1);
+        if (q.posicao != p->posicao) {
+            consumir(&q);
+            if (aceita(&q, "=") || aceita(&q, ",") || aceita(&q, ";")) return 0;
+        }
+    }
+    return 1;
+}
+
 static NoSintatico *comando(Parser *p) {
     NoSintatico *no;
     const Token *inicio = atual(p);
@@ -3445,8 +3456,6 @@ static NoSintatico *comando(Parser *p) {
         if (tomar(p, "else")) filho(p, no, comando(p));
     } else if (aceita(p, "for") || (aceita(p, "await") && proximo(p, "for"))) {
         no = novo(p, NO_FOR);
-        tomar(p, "await");
-        consumir(p);
         cabecalho_for(p, no);
         filho(p, no, comando(p));
     } else if (tomar(p, "while")) {
@@ -3539,12 +3548,6 @@ static NoSintatico *comando(Parser *p) {
             if (nome(p)) filho(p, no, folha(p, NO_NOME));
         }
         exigir(p, ";", no);
-    } else if (aceita(p, "yield") && !palavra_async_como_nome(p)) {
-        no = novo(p, NO_COMANDO);
-        consumir(p);
-        tomar(p, "*");
-        filho(p, no, expressao(p, 1));
-        exigir(p, ";", no);
     } else if (tomar(p, "assert")) {
         NoSintatico *args = novo(p, NO_PARAMETRO);
         no = novo(p, NO_COMANDO);
@@ -3560,6 +3563,13 @@ static NoSintatico *comando(Parser *p) {
         consumir(p);
     } else if (parece_funcao_local(p)) {
         no = funcao_ou_membro(p, 0);
+    } else if (yield_como_comando(p)) {
+        no = novo(p, NO_COMANDO);
+        marcar_operador(p, no);
+        consumir(p);
+        if (tomar(p, "*")) no->operador_fim = pos_fim(p);
+        filho(p, no, expressao(p, 1));
+        exigir(p, ";", no);
     } else if (aceita(p, "@") || possivel_tipo(p) || parece_tipo_registro(p)) {
         no = variavel(p, 1, 1);
     } else {
@@ -3725,6 +3735,7 @@ static void imprimir_no_sintatico(const NoSintatico *no, size_t nivel) {
         [NO_INICIALIZADOR] = "NO_INICIALIZADOR",
         [NO_REDIRECIONAMENTO] = "NO_REDIRECIONAMENTO",
         [NO_GUARDA] = "NO_GUARDA",
+        [NO_MODIFICADOR_FUNCAO] = "NO_MODIFICADOR_FUNCAO",
     };
     size_t i;
     for (i = 0; i < nivel; ++i) fputs("  ", stdout);

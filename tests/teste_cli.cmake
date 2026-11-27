@@ -285,6 +285,36 @@ execute_process(COMMAND "${PROGRAMA}" "${entrada}" RESULT_VARIABLE status OUTPUT
 if(NOT status EQUAL 0 OR NOT saida MATCHES "Resultado: sintaxe valida")
     message(FATAL_ERROR "CLI rejeitou simbolo ou funcao valida: ${saida}")
 endif()
+file(WRITE "${entrada}" "void f() async => await g();")
+execute_process(COMMAND "${PROGRAMA}" --ast "${entrada}"
+    RESULT_VARIABLE status OUTPUT_VARIABLE saida)
+if(NOT status EQUAL 0 OR NOT saida MATCHES "Resultado: sintaxe valida"
+   OR NOT saida MATCHES "NO_MODIFICADOR_FUNCAO \\[9,14\\)"
+   OR NOT saida MATCHES "NO_OPERACAO \\[18,27\\) operador=\\[18,23\\)")
+    message(FATAL_ERROR "CLI nao preservou as faixas de async e await: ${saida}")
+endif()
+
+file(WRITE "${entrada}" "void f() sync* { yield* xs; } void g() async* { await for (var x in xs) yield x; }")
+execute_process(COMMAND "${PROGRAMA}" --ast "${entrada}"
+    RESULT_VARIABLE status OUTPUT_VARIABLE saida)
+if(NOT status EQUAL 0 OR NOT saida MATCHES "Resultado: sintaxe valida"
+   OR NOT saida MATCHES "NO_MODIFICADOR_FUNCAO \\[9,14\\)"
+   OR NOT saida MATCHES "NO_COMANDO \\[17,27\\) operador=\\[17,23\\)"
+   OR NOT saida MATCHES "NO_MODIFICADOR_FUNCAO \\[39,45\\)"
+   OR NOT saida MATCHES "NO_FOR \\[48,80\\) operador=\\[48,53\\)")
+    message(FATAL_ERROR "CLI nao preservou as faixas dos geradores: ${saida}")
+endif()
+
+file(WRITE "${entrada}" "void f() async; void g() sync* => 1; void ok() { var await = 1; }")
+execute_process(COMMAND "${PROGRAMA}" --ast "${entrada}"
+    RESULT_VARIABLE status OUTPUT_VARIABLE saida)
+if(NOT status EQUAL 0 OR NOT saida MATCHES "Resultado: sintaxe invalida"
+   OR NOT saida MATCHES "corpo de funcao modificada"
+   OR NOT saida MATCHES "Gerador exige corpo em bloco"
+   OR NOT saida MATCHES "NO_VARIAVEL \\[49,63\\)")
+    message(FATAL_ERROR "CLI nao recuperou os corpos malformados: ${saida}")
+endif()
+
 file(WRITE "${entrada}" "void f() { var await = 1; var yield = await; yield = 2; }")
 execute_process(COMMAND "${PROGRAMA}" "${entrada}" RESULT_VARIABLE status OUTPUT_VARIABLE saida)
 if(NOT status EQUAL 0 OR NOT saida MATCHES "Resultado: sintaxe valida")

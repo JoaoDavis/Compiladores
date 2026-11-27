@@ -1460,7 +1460,83 @@ static void verificar_contextos_de_padroes(void) {
                       0, NO_CHAMADA);
 }
 
+static void verificar_funcoes_assincronas_e_geradoras(void) {
+    const char *fonte =
+        "class async {}\n"
+        "void sync(async x) {}\n"
+        "void f() async {\n"
+        "  var g = () { var await = 1; var yield = await; };\n"
+        "  await g();\n"
+        "  await for (var x in xs) yield x;\n"
+        "}\n"
+        "void fluxo() async /* marcador */ * { yield /* delega */ * xs; }\n"
+        "void lista() sync* { var g = () async => await h(); yield 1; }\n"
+        "void comum() { yield !g(); yield -1; var l = [await for (x in xs) x]; }\n"
+        "void nomes() { yield dado = 1; yield() sync* { yield 3; } }\n";
+    const struct {
+        TipoNoSintatico tipo;
+        const char *trecho;
+        const char *operador;
+        size_t linha;
+    } casos[] = {
+        {NO_MODIFICADOR_FUNCAO, "async", NULL, 3},
+        {NO_OPERACAO, "await g()", "await", 5},
+        {NO_FOR, "await for (var x in xs) yield x;", "await", 6},
+        {NO_COMANDO, "yield x;", "yield", 6},
+        {NO_MODIFICADOR_FUNCAO, "async /* marcador */ *", NULL, 8},
+        {NO_COMANDO, "yield /* delega */ * xs;", "yield /* delega */ *", 8},
+        {NO_MODIFICADOR_FUNCAO, "sync*", NULL, 9},
+        {NO_MODIFICADOR_FUNCAO, "async", NULL, 9},
+        {NO_OPERACAO, "await h()", "await", 9},
+        {NO_COMANDO, "yield !g();", "yield", 10},
+        {NO_COMANDO, "yield -1;", "yield", 10},
+        {NO_FOR, "await for (x in xs) x", "await", 10},
+        {NO_VARIAVEL, "yield dado = 1;", NULL, 11},
+        {NO_FUNCAO, "yield() sync* { yield 3; }", NULL, 11},
+    };
+    ResultadoLexico lexico;
+    ResultadoSintatico sintatico;
+    size_t i;
+    VERIFICAR(analisar_lexico((const unsigned char *)fonte, strlen(fonte), &lexico));
+    VERIFICAR(analisar_sintatico((const unsigned char *)fonte, strlen(fonte),
+                                &lexico, &sintatico));
+    VERIFICAR(sintatico.valido);
+    VERIFICAR(contar_tipo(sintatico.raiz, NO_MODIFICADOR_FUNCAO) == 5);
+    for (i = 0; i < sizeof(casos) / sizeof(casos[0]); ++i) {
+        const char *linha = fonte;
+        for (size_t j = 1; j < casos[i].linha; ++j) linha = strchr(linha, '\n') + 1;
+        const char *trecho = strstr(linha, casos[i].trecho);
+        VERIFICAR(trecho);
+        size_t inicio = (size_t)(trecho - fonte);
+        const NoSintatico *no = procurar_faixa(sintatico.raiz, casos[i].tipo, inicio,
+                                              inicio + strlen(casos[i].trecho));
+        VERIFICAR(no && no->linha == casos[i].linha && !no->recuperado);
+        if (casos[i].operador) {
+            VERIFICAR(no->operador_inicio == inicio);
+            VERIFICAR(no->operador_fim == inicio + strlen(casos[i].operador));
+        }
+    }
+    liberar_resultado_sintatico(&sintatico);
+    liberar_resultado_lexico(&lexico);
+
+    fonte = "void f() async;\nvoid g() sync* => 1;\nvoid ok() { var await = 1; }";
+    VERIFICAR(analisar_lexico((const unsigned char *)fonte, strlen(fonte), &lexico));
+    VERIFICAR(analisar_sintatico((const unsigned char *)fonte, strlen(fonte),
+                                &lexico, &sintatico));
+    VERIFICAR(!sintatico.valido && sintatico.quantidade_erros == 2);
+    VERIFICAR(sintatico.raiz->quantidade_filhos == 3);
+    VERIFICAR(sintatico.raiz->filhos[0]->recuperado);
+    VERIFICAR(sintatico.raiz->filhos[1]->recuperado);
+    const NoSintatico *posterior = sintatico.raiz->filhos[2];
+    VERIFICAR(posterior->tipo == NO_FUNCAO && posterior->linha == 3);
+    VERIFICAR(!posterior->recuperado && posterior->fim == strlen(fonte));
+    VERIFICAR(contem_tipo(posterior, NO_VARIAVEL));
+    liberar_resultado_sintatico(&sintatico);
+    liberar_resultado_lexico(&lexico);
+}
+
 int main(void) {
+    verificar_funcoes_assincronas_e_geradoras();
     verificar_contextos_de_padroes();
     verificar_comandos_no_corpo();
     verificar_recuperacao_de_comandos();
