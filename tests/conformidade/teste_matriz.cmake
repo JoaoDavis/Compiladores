@@ -109,6 +109,12 @@ verificar_par(external_sem_inicializador [=[external Unknown x, y;]=]
 verificar_par(modificadores_superiores
     [=[external(int x) {} augment() {} static<T>() {} abstract() {} covariant() {}]=]
     [=[static int f() {} abstract int x; covariant int y;]=] "NO_FUNCAO")
+verificar_par(nomes_de_declaracao
+    [=[late() {} mixin<T>() {} extension() {} typedef<T>() {} extension <T> on List<T> {}]=]
+    [=[typedef<T> {}]=] "NO_FUNCAO" "NO_EXTENSAO")
+verificar_par(acessor_de_registro
+    [=[external (int, int) get x; augment (int, int) get y;]=]
+    [=[external (int, int) get x => (1, 2);]=] "NO_FUNCAO" "NO_TIPO")
 verificar_par(late_superior [=[late final Unknown x; late var y = 1;]=]
     [=[late const x = 0; void ok() {}]=] "NO_VARIAVEL")
 verificar_par(augment_class [=[augment class C<T> with M { augment C(); augment int x; }]=]

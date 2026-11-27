@@ -262,7 +262,7 @@ static int inicia_padrao_objeto(Parser *p, size_t *abertura);
 static NoSintatico *parametros(Parser *p);
 static int possivel_tipo(Parser *p);
 static size_t nome_apos_tipo(Parser *p, int admite_caudas);
-static int inicia_funcao_generica(Parser *p, int permite_seta);
+static int inicia_funcao_generica(Parser *p, int permite_seta, int exige_corpo);
 static int sondar_parametros_inicializador(Parser *p);
 static int argumentos_tipo_em_seletor(Parser *p, int exige_chamada);
 static int argumentos_tipo_em_padrao(Parser *p);
@@ -1080,7 +1080,7 @@ static NoSintatico *primaria(Parser *p, int permite_seta) {
         encerrar(p, no);
     } else if (aceita(p, "[") || aceita(p, "{")) {
         no = colecao(p, aceita(p, "[") ? "]" : "}");
-    } else if (aceita(p, "<") && inicia_funcao_generica(p, permite_seta)) {
+    } else if (aceita(p, "<") && inicia_funcao_generica(p, permite_seta, 1)) {
         no = novo(p, NO_FUNCAO);
         filho(p, no, lista_tipos(p, "<", ">"));
         filho(p, no, parametros(p));
@@ -1319,21 +1319,22 @@ static size_t limite_guarda_switch(Parser *p) {
 }
 
 /* Verifica a producao sem alterar a posicao, os diagnosticos ou a AST reais. */
-static int inicia_funcao_generica(Parser *p, int permite_seta) {
+static int inicia_funcao_generica(Parser *p, int permite_seta, int exige_corpo) {
     Parser *sonda = criar_sonda(p);
     ResultadoSintatico *resultado = sonda->resultado;
     int falhou = setjmp(sonda->falha_alocacao);
-    int encontrou_corpo = 0;
+    int encontrou_funcao = 0;
     if (!falhou) {
         NoSintatico *lista = lista_tipos(sonda, "<", ">");
         /* Mantem o caminho de funcao mesmo se a assinatura precisar de diagnostico. */
-        encontrou_corpo = lista->fim > lista->inicio &&
+        encontrou_funcao = lista->fim > lista->inicio &&
                          p->entrada[lista->fim - 1] == '>' &&
-                         fecha_parenteses_seguido_de_corpo(sonda, permite_seta);
+                         (exige_corpo ? fecha_parenteses_seguido_de_corpo(sonda, permite_seta)
+                                      : aceita(sonda, "("));
     }
     liberar_sonda(sonda, resultado);
     if (falhou) longjmp(p->falha_alocacao, 1);
-    return encontrou_corpo;
+    return encontrou_funcao;
 }
 
 static int lista_tipos_termina_em(Parser *p, const Parser *seguinte) {
@@ -2518,7 +2519,8 @@ static int assinatura_de_operador(Parser *p) {
 static int nome_de_metodo(Parser *p) {
     Parser q = *p;
     consumir(&q);
-    return aceita(&q, "<") || (aceita(&q, "(") && !parece_tipo_registro(&q));
+    return (aceita(&q, "<") && inicia_funcao_generica(&q, 0, 0)) || (aceita(&q, "(") &&
+        nome_apos_tipo(&q, 1) == q.posicao && !parece_tipo_registro(&q));
 }
 
 static void lista_de_campos(Parser *p, NoSintatico *no, int admite_valor, int primeiro_lido) {
@@ -2790,7 +2792,7 @@ static NoSintatico *funcao_ou_membro(Parser *p, const Token *dono) {
     }
     if (!constante && !factory && (aceita(p, "late") || aceita(p, "final") ||
         aceita(p, "const") || aceita(p, "var")) &&
-        !(membro && aceita(p, "late") && nome_de_metodo(p))) {
+        !(aceita(p, "late") && nome_de_metodo(p))) {
         if (membro || externo)
             return campo_com_modificador(p, no, estatico, externo, abstrato, covariante);
         no->tipo = NO_VARIAVEL;
@@ -3264,9 +3266,9 @@ static NoSintatico *declaracao(Parser *p, const Token *dono, ItemUnidade *item) 
     if (!membro && palavra_de_diretiva(&q) &&
         !proximo(&q, "(") && !proximo(&q, "<")) return diretiva(p, item);
     if (!membro && (aceita(&q, "class") || aceita(&q, "mixin") ||
-        aceita(&q, "enum") || aceita(&q, "extension")))
+        aceita(&q, "enum") || aceita(&q, "extension")) && !nome_de_metodo(&q))
         return classe(p);
-    if (!membro && aceita(&q, "typedef")) {
+    if (!membro && aceita(&q, "typedef") && !nome_de_metodo(&q)) {
         no = novo(p, NO_TYPEDEF);
         while (aceita(p, "@")) filho(p, no, anotacao(p));
         tomar(p, "augment");
@@ -3287,7 +3289,8 @@ static NoSintatico *declaracao(Parser *p, const Token *dono, ItemUnidade *item) 
         return no;
     }
     if (!membro && (aceita(p, "var") || aceita(p, "final") ||
-        aceita(p, "const") || aceita(p, "late"))) return variavel(p, 0, 0);
+        aceita(p, "const") || (aceita(p, "late") && !nome_de_metodo(p))))
+        return variavel(p, 0, 0);
     if (nome(p) || inicia_nome_tipo(p) || parece_tipo_registro(p) ||
         aceita(p, "static") ||
         aceita(p, "external") || aceita(p, "factory") ||

@@ -1946,6 +1946,10 @@ int main(int argc, char **argv) {
                       1, NO_FUNCAO);
     verificar_familia("external(int x, int y) {} external (int, int) f();",
                       1, NO_FUNCAO);
+    verificar_familia("external (int, int) get x; augment (int, int) get y;",
+                      1, NO_FUNCAO);
+    verificar_familia("late() {} mixin<T>() {} extension() {} typedef<T>() {}",
+                      1, NO_FUNCAO);
     verificar_familia("static int f() {} void ok() {}", 0, NO_FUNCAO);
     verificar_familia("abstract int x; covariant int y; static final z;", 0, NO_VARIAVEL);
     verificar_familia("late const x = 0; void ok() {}", 0, NO_VARIAVEL);
