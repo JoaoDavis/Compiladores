@@ -587,6 +587,33 @@ static void verificar_membros_estruturados(void) {
     liberar_resultado_lexico(&lexico);
 }
 
+static void verificar_recuperacao_entre_tipos(void) {
+    const char *fonte =
+        "class A { int x; mixin(); extension(); "
+        "@A base mixin M {} extension E on T {}";
+    ResultadoLexico lexico;
+    ResultadoSintatico sintatico;
+    const NoSintatico *classe, *mixin;
+
+    VERIFICAR(analisar_lexico((const unsigned char *)fonte, strlen(fonte), &lexico));
+    VERIFICAR(analisar_sintatico((const unsigned char *)fonte, strlen(fonte),
+                                &lexico, &sintatico));
+    VERIFICAR(!sintatico.valido && sintatico.quantidade_erros == 1);
+    VERIFICAR(sintatico.raiz->quantidade_filhos == 3);
+    classe = sintatico.raiz->filhos[0];
+    mixin = sintatico.raiz->filhos[1];
+    VERIFICAR(classe->tipo == NO_CLASSE && classe->recuperado);
+    VERIFICAR(classe->quantidade_filhos == 4);
+    VERIFICAR(classe->filhos[2]->tipo == NO_MEMBRO && !classe->filhos[2]->recuperado);
+    VERIFICAR(classe->filhos[3]->tipo == NO_MEMBRO && !classe->filhos[3]->recuperado);
+    VERIFICAR(mixin->tipo == NO_MIXIN && !mixin->recuperado);
+    VERIFICAR(mixin->filhos[0]->tipo == NO_ANOTACAO);
+    VERIFICAR(sintatico.raiz->filhos[2]->tipo == NO_EXTENSAO);
+    VERIFICAR(!sintatico.raiz->filhos[2]->recuperado);
+    liberar_resultado_sintatico(&sintatico);
+    liberar_resultado_lexico(&lexico);
+}
+
 static void verificar_diretiva_estruturada(void) {
     const char *fonte = "@deprecated\nimport 'a.dart' if (dart.library.io) 'b.dart' show C;\nvoid ok() {}";
     ResultadoLexico lexico;
@@ -1635,6 +1662,7 @@ int main(void) {
     verificar_familia("void f() { a += ; print(1); }", 0, NO_CHAMADA);
     verificar_diretiva_estruturada();
     verificar_membros_estruturados();
+    verificar_recuperacao_entre_tipos();
     verificar("", 1, 0, 0, 0);
     verificar("void main() {}", 1, 0, 1, 0);
     verificar("main() { return; }", 1, 0, 1, 0);
@@ -1678,6 +1706,7 @@ int main(void) {
     verificar_familia("base mixin M<T> on B<T>, C implements I {}", 1, NO_MIXIN);
     verificar_familia("abstract base mixin class M {}", 1, NO_CLASSE);
     verificar_familia("extension <T> on List<T> {}", 1, NO_EXTENSAO);
+    verificar_familia("extension on<T extends A> on T {}", 1, NO_EXTENSAO);
     verificar_familia("augment extension E {}", 1, NO_EXTENSAO);
     verificar_familia("augment extension type Id implements I {}", 1, NO_EXTENSAO_TIPO);
     verificar_familia("extension type Id(int x, int y) {}", 0, NO_EXTENSAO_TIPO);
@@ -1704,7 +1733,13 @@ int main(void) {
     verificar_familia("class C { final (x, y) = z; }", 0, NO_VARIAVEL);
     verificar_familia("class C { late (int, int) x; late(); }", 1, NO_MEMBRO);
     verificar_familia("class C { C() : x = (x) => x; }", 1, NO_CONSTRUTOR);
+    verificar_familia("class C { C() : x = a + (x) => x; }", 1, NO_CONSTRUTOR);
+    verificar_familia("class C { C() : x = (a) {}..x; }", 1, NO_CASCATA);
+    verificar_familia("class C { C() : x = const (1, 2) {} }", 1, NO_REGISTRO);
+    verificar_familia("class C { const C() : x = () {}, y = <T>(T x) {}; }",
+                      1, NO_INICIALIZADOR);
     verificar_familia("class C { const C() : x = (x) => x; }", 0, NO_CONSTRUTOR);
+    verificar_familia("class C { const C() : x = a + (x) => x; }", 0, NO_CONSTRUTOR);
     verificar_familia("class C { int x<T>; }", 0, NO_MEMBRO);
     verificar_familia("typedef F = int Function(String x);", 1, NO_TYPEDEF);
     verificar_familia("typedef F = int Function(String x, {required int count});", 1, NO_TYPEDEF);
