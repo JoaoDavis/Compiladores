@@ -111,17 +111,18 @@ static void numero(Scanner *a) {
     } else token(a, tipo, ini, linha);
 }
 static int escape(Scanner *a, int multi) {
-    int c, i, v = 0, qtd = 0;
+    int c, i, qtd = 0;
     avancar(a); c = atual(a);
     if (c < 0 || (!multi && (c == '\r' || c == '\n'))) return 0;
     if (c == 'x' || c == 'u') {
         int unicode = c == 'u'; avancar(a);
         if (unicode && atual(a) == '{') {
             avancar(a);
-            while (hex(atual(a)) && qtd < 6) {
-                c = atual(a); v = v * 16 + (dig(c) ? c-'0' : (c|32)-'a'+10); ++qtd; avancar(a);
+            while (qtd < 6 && hex(atual(a))) {
+                ++qtd;
+                avancar(a);
             }
-            if (!qtd || atual(a) != '}' || v > 0x10ffff) return 0;
+            if (!qtd || atual(a) != '}') return 0;
             avancar(a); return 1;
         }
         for (i = 0; i < (unicode ? 4 : 2); ++i) {
@@ -320,9 +321,18 @@ int analisar_lexico(const unsigned char *entrada, size_t tamanho, ResultadoLexic
     Scanner a={entrada,tamanho,0,1,resultado,0};
     size_t tokens_preambulo;
     memset(resultado,0,sizeof(*resultado));
-    if (em(&a,0,"\xef\xbb\xbf")) { avancar(&a); avancar(&a); avancar(&a); token(&a,"BOM",0,1); }
-    tokens_preambulo = resultado->quantidade_tokens;
+    tokens_preambulo = 0;
     while (a.p<a.n && !a.falhou) {
+        if (!resultado->quantidade_tokens && !resultado->quantidade_erros &&
+            em(&a, a.p, "\xef\xbb\xbf")) {
+            size_t inicio = a.p, linha = a.linha;
+            avancar(&a);
+            avancar(&a);
+            avancar(&a);
+            token(&a, "BOM", inicio, linha);
+            tokens_preambulo = 1;
+            continue;
+        }
         if (resultado->quantidade_tokens == tokens_preambulo &&
             !resultado->quantidade_erros && tag_de_script(&a)) continue;
         elemento(&a);

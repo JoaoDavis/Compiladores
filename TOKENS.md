@@ -8,7 +8,7 @@ Cada ficha apresenta conteúdo, regex e autômato por transições. Uma tabela d
 
 Regex em sintaxe compatível com Python `re`/PCRE, aplicada na posição atual (`match`, não busca livre). Para testar um lexema isolado, use `fullmatch`. O lookahead `(?!...)` verifica sem consumir; pode ser substituído no lexer pela consulta ao próximo caractere. Não use `\b` como substituto da fronteira de identificador, pois `$` também pertence a identificadores Dart.
 
-Prioridades de varredura: prefixos de três aspas antes de strings de uma aspa; strings prefixadas por r antes do identificador isolado r; comentários antes de operadores / e *. BOM só é aceito no primeiro byte. SCRIPT_TAG pode vir após BOM opcional, espaços e comentários iniciais, antes da unidade Dart. Dentro de strings e comentários, valem as regras do estado atual. Após reconhecer um identificador inteiro, consulte a lista de palavras.
+Prioridades de varredura: prefixos de três aspas antes de strings de uma aspa; strings prefixadas por r antes do identificador isolado r; comentários antes de operadores / e *. O BOM opcional pode vir após espaços e comentários iniciais. SCRIPT_TAG pode vir após BOM opcional, espaços e comentários iniciais, antes da unidade Dart. Dentro de strings e comentários, valem as regras do estado atual. Após reconhecer um identificador inteiro, consulte a lista de palavras.
 
 Abreviações nas transições: `D=[0-9]`, `H=[0-9a-fA-F]`, `L=[A-Za-z_$]`, `C=[A-Za-z0-9_$]`; `EOF` é fim da entrada, `ε` é ação sem consumo. Cada ocorrência de uma submáquina deve ser instanciada no estado de origem e retornar ao destino indicado. Isso define um autômato finito expandível, não uma chamada recursiva, salvo os casos expressamente descritos com pilha.
 
@@ -263,7 +263,7 @@ As fichas seguintes incluem `$nome`, mas não `${expressão}`. Essa separação 
 
 ### Subautômato E: escape
 
-Fragmento auxiliar, não token entregue ao parser. Entrada `e0`; final `eF`; chamado após encontrar uma barra invertida no corpo. Seu número de estados é finito. A interpretação numérica do escape Unicode deve rejeitar valores acima de U+10FFFF.
+Fragmento auxiliar, não token entregue ao parser. Entrada `e0`; final `eF`; chamado após encontrar uma barra invertida no corpo. Seu número de estados é finito. A validação do valor Unicode ocorre na interpretação do literal.
 
 ```regex
 \\(?:[nrbtv]|x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|u\{[0-9a-fA-F]{1,6}\}|[^nrbtvxu\r\n])
@@ -287,7 +287,7 @@ Fragmento auxiliar, não token entregue ao parser. Entrada `e0`; final `eF`; cha
 | b1 até b6 | } | eF |
 | e1 | Qualquer caractere exceto n,r,b,t,v,x,u,CR,LF | eF |
 
-Para strings multilinha, use E_M: o mesmo autômato permite também CR e LF na última transição. O escape de aspas, de barra invertida e de dólar está no último ramo. A forma curta `\u` exige quatro dígitos; a forma com chaves exige de um a seis. Regex e transições validam a forma, e a conversão valida o valor Unicode.
+Para strings multilinha, use E_M: o mesmo autômato permite também CR e LF na última transição. O escape de aspas, de barra invertida e de dólar está no último ramo. A forma curta `\u` exige quatro dígitos; a forma com chaves exige de um a seis.
 
 ### Subautômato I: interpolação simples
 
@@ -678,7 +678,7 @@ Autômato: inicial `q0`; estados {q0,q1,q2,qR,F}; finais {qR,F}.
 
 ### BOM
 
-Conteúdo: Marca de ordem de bytes U+FEFF apenas no início; não é identificador ou espaço geral.
+Conteúdo: Marca de ordem de bytes U+FEFF opcional no cabeçalho, inclusive após espaços ou comentários iniciais.
 
 Expressão regular (expandida):
 

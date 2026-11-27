@@ -68,7 +68,7 @@ Cada ficha apresenta conteúdo, regex e autômato por transições. Uma tabela d
 
 Regex em sintaxe compatível com Python `re`/PCRE, aplicada na posição atual (`match`, não busca livre). Para testar um lexema isolado, use `fullmatch`. O lookahead `(?!...)` verifica sem consumir; pode ser substituído no lexer pela consulta ao próximo caractere. Não use `\\b` como substituto da fronteira de identificador, pois `$` também pertence a identificadores Dart.
 
-Prioridades de varredura: prefixos de três aspas antes de strings de uma aspa; strings prefixadas por r antes do identificador isolado r; comentários antes de operadores / e *. SCRIPT_TAG e BOM são aceitos apenas no início. Dentro de strings e comentários, valem as regras do estado atual. Após reconhecer um identificador inteiro, consulte a lista de palavras.
+Prioridades de varredura: prefixos de três aspas antes de strings de uma aspa; strings prefixadas por r antes do identificador isolado r; comentários antes de operadores / e *. O BOM opcional pode vir após espaços e comentários iniciais. SCRIPT_TAG pode vir após BOM opcional, espaços e comentários iniciais, antes da unidade Dart. Dentro de strings e comentários, valem as regras do estado atual. Após reconhecer um identificador inteiro, consulte a lista de palavras.
 
 Abreviações nas transições: `D=[0-9]`, `H=[0-9a-fA-F]`, `L=[A-Za-z_$]`, `C=[A-Za-z0-9_$]`; `EOF` é fim da entrada, `ε` é ação sem consumo. Cada ocorrência de uma submáquina deve ser instanciada no estado de origem e retornar ao destino indicado. Isso define um autômato finito expandível, não uma chamada recursiva, salvo os casos expressamente descritos com pilha.
 
@@ -131,11 +131,11 @@ EM=r'\\(?:[nrbtv]|x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|u\{[0-9a-fA-F]{1,6}\}|[^nrbtvx
 I=r'\$[A-Za-z_][A-Za-z0-9_]*'
 text('''### Subautômato E: escape
 
-Fragmento auxiliar, não token entregue ao parser. Entrada `e0`; final `eF`; chamado após encontrar uma barra invertida no corpo. Seu número de estados é finito. A interpretação numérica do escape Unicode deve rejeitar valores acima de U+10FFFF.
+Fragmento auxiliar, não token entregue ao parser. Entrada `e0`; final `eF`; chamado após encontrar uma barra invertida no corpo. Seu número de estados é finito. A validação do valor Unicode ocorre na interpretação do literal.
 ''')
 text('```regex\n'+E+'\n```')
 table(['Origem','Entrada','Destino'], [('e0',chr(92),'e1'),('e1','n,r,b,t,v','eF'),('e1','x','x0'),('x0','H','x1'),('x1','H','eF'),('e1','u','u0'),('u0','H','u1'),('u1','H','u2'),('u2','H','u3'),('u3','H','eF'),('u0','{','b0'),('b0','H','b1'),('b1 até b5','H','próximo b'),('b1 até b6','}','eF'),('e1','Qualquer caractere exceto n,r,b,t,v,x,u,CR,LF','eF')])
-text('Para strings multilinha, use E_M: o mesmo autômato permite também CR e LF na última transição. O escape de aspas, de barra invertida e de dólar está no último ramo. A forma curta `\\u` exige quatro dígitos; a forma com chaves exige de um a seis. Regex e transições validam a forma, e a conversão valida o valor Unicode.')
+text('Para strings multilinha, use E_M: o mesmo autômato permite também CR e LF na última transição. O escape de aspas, de barra invertida e de dólar está no último ramo. A forma curta `\\u` exige quatro dígitos; a forma com chaves exige de um a seis.')
 text('### Subautômato I: interpolação simples\n\nRegex: `'+I+'`. Estados `i0,i1,i2`; inicial `i0`, final `i2`: `i0 --$--> i1`, `i1 --[A-Za-z_]--> i2`, `i2 --[A-Za-z0-9_]--> i2`. O identificador dessa forma não contém `$`.')
 string_fragments = []
 for raw in [False,True]:
@@ -206,7 +206,7 @@ ficha('COMENTARIO_BLOCO',None,'/* ... */, inclusive documentação /** ... */ e 
 text('''Justificativa: aberturas e fechamentos podem estar aninhados em profundidade arbitrária. Um autômato finito não armazena essa profundidade; a tabela é uma máquina com contador (equivalente ao uso de uma pilha de um símbolo). Uma regex para profundidade limitada não descreve todos os comentários Dart. Aspas dentro de comentários são texto comum.
 ''')
 ficha('SCRIPT_TAG',r'\#![^\r\n]*(?:\r\n|\r|\n)','Linha inicial #! com quebra final; apenas no início, depois de BOM opcional.','{q0,q1,q2,qR,F}','{qR,F}',[('q0','#','q1'),('q1','!','q2'),('q2','Exceto CR/LF','q2'),('q2','CR','qR'),('q2','LF','F'),('qR','LF','F')])
-ficha('BOM',r'\uFEFF','Marca de ordem de bytes U+FEFF apenas no início; não é identificador ou espaço geral.','{q0,F}','{F}',[('q0','U+FEFF','F')])
+ficha('BOM',r'\uFEFF','Marca de ordem de bytes U+FEFF opcional no cabeçalho, inclusive após espaços ou comentários iniciais.','{q0,F}','{F}',[('q0','U+FEFF','F')])
 text('''## EOF e erros
 
 EOF é uma condição do leitor; não consome caracteres e não deve usar uma regex vazia que provoque laço infinito. Autômato de controle: LEITURA --entrada esgotada, sem contexto aberto--> EOF_FINAL. Se houver string, comentário ou interpolação pendente: LEITURA --EOF--> ERRO. O inicial é LEITURA e os terminais são EOF_FINAL e ERRO.

@@ -446,6 +446,67 @@ static void verificar_string_com_escape_invalido(void) {
     liberar_resultado_lexico(&lexico);
 }
 
+static void verificar_escape_unicode(void) {
+    const char *casos[] = {"var x = '\\u{0}\\u{01}\\u{012}\\u{0123}\\u{01234}\\u{FFFFFF}';",
+                           "var x = '\\u{1234567}';"};
+    size_t i;
+    for (i = 0; i < sizeof(casos) / sizeof(casos[0]); ++i) {
+        const char *fonte = casos[i];
+        int invalido = i != 0;
+        ResultadoLexico lexico;
+        ResultadoSintatico sintatico;
+        const NoSintatico *string;
+
+        VERIFICAR(analisar_lexico((const unsigned char *)fonte, strlen(fonte), &lexico));
+        VERIFICAR(lexico.quantidade_erros == (size_t)invalido);
+        if (invalido) VERIFICAR(strcmp(lexico.erros[0].codigo, "ESCAPE_INVALIDO") == 0);
+        VERIFICAR(analisar_sintatico((const unsigned char *)fonte, strlen(fonte),
+                                    &lexico, &sintatico));
+        VERIFICAR(sintatico.valido == !invalido && sintatico.quantidade_erros == 0);
+        string = procurar_faixa(sintatico.raiz, NO_STRING, 8, strlen(fonte) - 1);
+        VERIFICAR(string && string->recuperado == invalido);
+        liberar_resultado_sintatico(&sintatico);
+        liberar_resultado_lexico(&lexico);
+    }
+}
+
+static void verificar_bom_no_cabecalho(void) {
+    const char *fonte = "// cabecalho\n" "\xef\xbb\xbf" "library a;";
+    const char *invalidos[] = {"\xef\xbb\xbf" "\xef\xbb\xbf" "library a;",
+                               "part " "\xef\xbb\xbf" "of 'a.dart';"};
+    const size_t inicios_diretiva[] = {6, 0};
+    ResultadoLexico lexico;
+    ResultadoSintatico sintatico;
+    const NoSintatico *diretiva;
+    size_t i;
+
+    VERIFICAR(analisar_lexico((const unsigned char *)fonte, strlen(fonte), &lexico));
+    VERIFICAR(lexico.quantidade_erros == 0);
+    VERIFICAR(strcmp(lexico.tokens[0].tipo, "BOM") == 0);
+    VERIFICAR(analisar_sintatico((const unsigned char *)fonte, strlen(fonte),
+                                &lexico, &sintatico));
+    VERIFICAR(sintatico.valido);
+    diretiva = procurar_faixa(sintatico.raiz, NO_DIRETIVA, 16, strlen(fonte));
+    VERIFICAR(diretiva && diretiva->linha == 2 && !diretiva->recuperado);
+    liberar_resultado_sintatico(&sintatico);
+    liberar_resultado_lexico(&lexico);
+
+    for (i = 0; i < sizeof(invalidos) / sizeof(invalidos[0]); ++i) {
+        fonte = invalidos[i];
+        VERIFICAR(analisar_lexico((const unsigned char *)fonte, strlen(fonte), &lexico));
+        VERIFICAR(lexico.quantidade_erros == 1);
+        VERIFICAR(strcmp(lexico.erros[0].codigo, "CARACTERE_INVALIDO") == 0);
+        VERIFICAR(analisar_sintatico((const unsigned char *)fonte, strlen(fonte),
+                                    &lexico, &sintatico));
+        VERIFICAR(!sintatico.valido && sintatico.quantidade_erros == 0);
+        VERIFICAR(sintatico.raiz->recuperado);
+        diretiva = procurar_faixa(sintatico.raiz, NO_DIRETIVA, inicios_diretiva[i], strlen(fonte));
+        VERIFICAR(diretiva);
+        liberar_resultado_sintatico(&sintatico);
+        liberar_resultado_lexico(&lexico);
+    }
+}
+
 static void verificar_genericos_e_deslocamento(void) {
     const char *fonte = "void f() { Map<String, List<Box<int>>> x = {}; "
                         "var y = a >> b; var z = a >>> b; }";
@@ -1902,6 +1963,9 @@ int main(int argc, char **argv) {
     verificar_familia("void f() { var x = const [a] = b; print(1); }", 0, NO_CHAMADA);
     verificar_linha_interpolacao_multilinha();
     verificar_aspas_de_string();
+    verificar_escape_unicode();
+    verificar_bom_no_cabecalho();
+    verificar_familia("\xef\xbb\xbf" "part of 'a.dart';", 1, NO_DIRETIVA);
     verificar_string_com_escape_invalido();
     verificar_familia("void f() { a.this; print(1); }", 0, NO_CHAMADA);
     verificar_familia("void f() { a?.new; print(1); }", 0, NO_CHAMADA);
@@ -1937,6 +2001,16 @@ int main(int argc, char **argv) {
     verificar_familia("void f() { a++.x; print(1); }", 0, NO_CHAMADA);
     verificar_familia("void f() { var x = #=; print(1); }", 0, NO_CHAMADA);
     verificar_familia("void f() { var x = #[]; var y = #[]=; var z = #>>>; }", 1, NO_LITERAL);
+    verificar_familia("void f(var this.x<T>()?, T super.y<U>()?, {covariant int g<V>(V x)?}) {}",
+                      1, NO_PARAMETRO);
+    verificar_familia("void f(final super.x()) {}", 0, NO_FUNCAO);
+    verificar_familia("class C { C(): super.new(), this.x = b, assert(z,); }",
+                      1, NO_INICIALIZADOR);
+    verificar_familia("class C { C(): super.foo; }", 0, NO_CONSTRUTOR);
+    verificar_familia("void f() { for (x in xs) {} for (var x in xs) {} "
+                      "for (@meta var (a, b) in xs) {} }", 1, NO_PADRAO);
+    verificar_familia("void f() { for (var x = y in xs) {} return; }", 0, NO_RETORNO);
+    verificar_familia("var x = #foo.;", 0, NO_VARIAVEL);
     verificar_familia("void f() { var x = #void; }", 1, NO_LITERAL);
     verificar_familia("void f() { a.[b]; print(1); }", 0, NO_CHAMADA);
     verificar_familia("void f() { var s = 'primeira' 'ola $nome'; }", 1, NO_INTERPOLACAO);

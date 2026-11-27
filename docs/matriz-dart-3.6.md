@@ -15,6 +15,8 @@ indica a cobertura correspondente na API pública em
 | Produções relacionadas e formas exercitadas | CLI | API |
 |---|---|---|
 | `startSymbol`, `libraryDeclaration`, `libraryName`, `metadata`, `SCRIPT_TAG`. Biblioteca sem nome, tag de script com ou sem comentários iniciais e anotação que usa identificador embutido | `cabecalho`, `tag_com_comentario` | `verificar_diretiva_estruturada` e testes de ordem e cabeçalho em `main` |
+| `libraryDeclaration`, `FEFF`. Marca UTF-8 após comentário inicial e rejeição de marca repetida | `bom_com_comentario` | `verificar_bom_no_cabecalho` |
+| `partDeclaration`, `FEFF`. Marca UTF-8 antes do cabeçalho de parte e rejeição no meio da diretiva | `bom_em_parte` | Caso correspondente em `main` e `verificar_bom_no_cabecalho` |
 | `partDeclaration`, `partHeader`, `partDirective`, `libraryExport`. Cabeçalho de parte com URI e metadados, exportação e ordem das diretivas | `parte` | Testes de diretivas em `main` |
 | `libraryNameBody`, `libraryAugmentImport`, `importSpecification`, `combinator`. Biblioteca e importação de augmentação, rejeição de combinador nessa forma | `augmentacao` | Testes de diretivas em `main` |
 | `configurableUri`, `configurationUri`, `uriTest`, `typeIdentifier`. URI condicional, prefixo e rejeição de identificador embutido como prefixo | `configuracao` | `verificar_diretiva_estruturada` e testes de prefixo em `main` |
@@ -26,6 +28,8 @@ indica a cobertura correspondente na API pública em
 | `getterSignature`, `setterSignature`, `operatorSignature`, `operator`. Acessores, indexação e rejeição de sobrecarga de incremento | `membros` | `verificar_membros_estruturados` e testes de operadores em `main` |
 | `typeAlias`, `recordType`, `functionType`, `namedParameterType`. Tipos de registro com campo nomeado e função genérica com parâmetro obrigatório nomeado | `tipos` | Testes de tipos de registro, função e aliases em `main` |
 | `normalFormalParameter`, `defaultFormalParameter`, `defaultNamedParameter`. Metadados, parâmetro posicional opcional com valor padrão e parâmetro nomeado obrigatório | `parametros` | Testes de parâmetros em `main` |
+| `functionFormalParameter`, `fieldFormalParameter`, `superFormalParameter`. Assinaturas genéricas anuláveis, forma de campo com `var` e rejeição de `final` em `super` | `formais_de_funcao` | Caso correspondente em `main` |
+| `initializers`, `initializerListEntry`, `fieldInitializer`, `assertion`. Chamada a `super.new`, atribuição a campo e asserção com vírgula final | `inicializadores` | Caso correspondente em `main` |
 | `statement`, `forStatement`, `ifStatement`, `doStatement`. Rótulo, laço clássico, controle de fluxo, `if/else` e condição ausente | `comandos` | Testes de comandos e recuperação em `main` |
 | `tryStatement`, `onPart`, `catchPart`, `finallyPart`, `throwExpression`, `rethrowStatement`. Captura tipada, pilha, relançamento e recuperação de `try` incompleto | `excecoes` | Testes de comandos em `main` |
 | `switchStatementCase`, `switchStatementDefault`, `guardedPattern`. Guarda em padrão de lista, caso padrão e expressão de guarda ausente | `switch` | Testes de guardas e recuperação em `main` |
@@ -41,6 +45,9 @@ indica a cobertura correspondente na API pública em
 | `localFunctionDeclaration`, `localVariableDeclaration`, `expressionStatement`. Função local genérica com limite de tipo, chamada e atribuição com o identificador `late`, variável tardia com tipo de registro e distinção entre construção constante e declaração `const` | `late_local`, `const_local` | Pares correspondentes em `main` verificam as categorias e a preservação do retorno após os erros |
 | `switchExpressionCase`, `switchExpression`, `switchStatementCase`. Expressão `switch` como comando, expressão vazia seguida por operador ou seletor e caso rotulado em comando `switch` | `switch_expressao_comando`, `switch_vazio_expressao` | Pares correspondentes em `main` verificam categorias e a preservação do retorno após um braço ou operando incompleto |
 | `forLoopParts`, `forInitializerStatement`. Expressão com construção constante ou declaração tardia com tipo de registro no inicializador | `inicializador_for` | Par correspondente em `main` verifica a presença do laço nos dois casos |
+| `forInLoopPrefix`. Identificador, declaração e padrão de registro com metadados. O prefixo não admite inicializador com `=` | `prefixo_for_in` | Caso correspondente em `main` |
+| `symbolLiteral`. Palavra `void`, nome qualificado e operador. A forma qualificada exige identificador após cada ponto | `literal_simbolo` | Casos de símbolos em `main` e na matriz de expressões |
+| `ESCAPE_SEQUENCE`, `HEX_DIGIT_SEQUENCE`. Escape Unicode com chaves aceita cada comprimento de um a seis dígitos e rejeita sete | `escape_unicode` | `verificar_escape_unicode` |
 | `classDeclaration`, `classMemberDeclaration`, `mixinDeclaration`, `enumType`, `enumEntry`, `extensionDeclaration`, `extensionTypeDeclaration`, `typeAlias`. Variantes com `augment` | `augment_class`, `augment_mixin`, `augment_enum`, `augment_extension`, `augment_extension_type`, `augment_superior` | Testes de declarações aumentadas em `main` |
 | `assignmentOperator`, `compoundAssignmentOperator`, `equalityOperator`, `relationalOperator`, `shiftOperator`, `additiveOperator`, `multiplicativeOperator`, `bitwiseOperator`. Operadores em atribuição e expressão binária | `atribuicao_*`, `binario_*` | [Matriz de expressões](matriz-expressoes.md) |
 | `selector`, `assignableSelector`, `unconditionalAssignableSelector`, `argumentPart`. Asserção de nulidade, acesso, indexação, chamada e argumentos de tipo | `seletor_*` | [Matriz de expressões](matriz-expressoes.md) |
@@ -54,6 +61,11 @@ mantém a faixa na AST e a função seguinte permanece disponível. O erro é
 reportado pelo lexer sem um segundo diagnóstico sintático.
 
 ## Diferenças corrigidas
+
+- O lexer aceita `FEFF` após espaços ou comentários iniciais e preserva a
+  linha do token. Uma segunda marca continua gerando erro léxico.
+- A forma `\u{...}` valida a quantidade de dígitos hexadecimais. O limite
+  do valor Unicode pode ser validado quando o literal for interpretado.
 
 - `NUMBER` permite expoente em frações sem parte inteira. O lexer passou
   a compartilhar a leitura do expoente entre as duas formas decimais e

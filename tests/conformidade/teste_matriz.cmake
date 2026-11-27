@@ -43,6 +43,8 @@ file(WRITE "${entrada}" [=[var x = '\xQ'; void ok() {}]=])
 verificar_unidade(escape_invalido "${entrada}" invalida "ESCAPE_INVALIDO"
     "Nenhum erro sintatico" "NO_STRING \\[(8,13)\\) recuperado"
     "NO_FUNCAO \\[(15,27)\\)[\r\n]")
+verificar_par(escape_unicode [=[var x = '\u{0}\u{01}\u{012}\u{0123}\u{01234}\u{FFFFFF}';]=]
+    [=[var x = '\u{1234567}';]=] "NO_STRING")
 file(WRITE "${entrada}" "import 'a.dart'\nint n = 0;\nvoid ok() {}")
 verificar_unidade(fim_diretiva "${entrada}" invalida
     "2 \\| int \\| [;] \\| Token esperado ausente"
@@ -59,6 +61,23 @@ verificar_par(tag_com_comentario [=[// cabecalho
 library a;]=] [=[library a;
 #!/usr/bin/env dart
 ]=] "SCRIPT_TAG" "NO_DIRETIVA")
+string(ASCII 239 187 191 bom)
+verificar_par(bom_com_comentario "// cabecalho\n${bom}library a;"
+    "${bom}${bom}library a;" "2 \\| BOM \\|" "NO_DIRETIVA")
+verificar_par(bom_em_parte "${bom}part of 'a.dart';"
+    "part ${bom}of 'a.dart';" "1 \\| BOM \\|" "NO_DIRETIVA")
+verificar_par(formais_de_funcao
+    [=[void f(var this.x<T>()?, T super.y<U>()?, {covariant int g<V>(V x)?}) {}]=]
+    [=[void f(final super.x()) {}]=] "NO_PARAMETRO")
+verificar_par(inicializadores
+    [=[class C { C(): super.new(), this.x = b, assert(z,); }]=]
+    [=[class C { C(): super.foo; }]=] "NO_INICIALIZADOR")
+verificar_par(prefixo_for_in
+    [=[void f() { for (x in xs) {} for (var x in xs) {} for (@meta var (a, b) in xs) {} }]=]
+    [=[void f() { for (var x = y in xs) {} return; }]=] "NO_FOR" "NO_PADRAO")
+verificar_par(literal_simbolo
+    [=[var a = #void; var b = #foo.bar; var c = #[]=;]=]
+    [=[var x = #foo.;]=] "NO_LITERAL")
 verificar_par(parte [=[@tag part of 'a.dart'; export 'b.dart';]=]
     [=[part 'a.dart'; @part import 'b.dart';]=] "NO_ANOTACAO")
 verificar_par(augmentacao [=[augment library 'a.dart'; import augment 'b.dart';]=]

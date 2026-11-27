@@ -63,7 +63,7 @@ Quebras de linha presentes em um lexema devem aparecer escapadas na tabela, por 
 - Receber um argumento com caminho `.dart` (sem distinguir maiúsculas de minúsculas). Erros ao abrir ou ler o arquivo são falhas operacionais, não erros léxicos.
 - Ler o conteúdo uma vez, preservando bytes e comprimento, inclusive `\0`. Substituir a impressão do conteúdo bruto pelas duas tabelas. Um arquivo vazio produz somente `EOF` na linha 1.
 - Interpretar o arquivo como UTF-8. Um BOM UTF-8 inicial é `BOM`; sequências UTF-8 inválidas produzem `CARACTERE_INVALIDO`. Identificadores continuam restritos ao ASCII definido no catálogo.
-- Emitir `BOM` apenas no primeiro byte. Reconhecer `SCRIPT_TAG` antes do primeiro token da unidade, após BOM opcional, espaços ou comentários. Espaços e comentários são reconhecidos, mas não emitidos. `@` e `#` são `OUTROS_SIMBOLOS`, não erros.
+- Emitir um único `BOM` antes dos demais tokens da unidade, inclusive após espaços ou comentários. Reconhecer `SCRIPT_TAG` no cabeçalho, após BOM opcional, espaços ou comentários. Espaços e comentários são reconhecidos, mas não emitidos. `@` e `#` são `OUTROS_SIMBOLOS`, não erros.
 - Para os símbolos do catálogo, usar `OPERADOR` nas categorias de operação, acesso, nulidade e expansão; `DELIMITADOR` para parênteses, colchetes, chaves, vírgula e ponto e vírgula; `OUTROS_SIMBOLOS` para `=>`, `@` e `#`.
 
 ## Strings e interpolação
@@ -81,9 +81,9 @@ Em geral, um trecho inválido entra somente na tabela de erros. Na recuperação
 
 | Código | Condição | Recuperação |
 |---|---|---|
-| `CARACTERE_INVALIDO` | Caractere sem token, BOM fora do início ou UTF-8 inválido | Consumir a unidade inválida e retomar. |
+| `CARACTERE_INVALIDO` | Caractere sem token, BOM repetido ou fora do cabeçalho, ou UTF-8 inválido | Consumir a unidade inválida e retomar. |
 | `NUMERO_INVALIDO` | Prefixo ou sufixo incompleto, como `0x`, `1e+`, `1_`, `0xG` | Consumir a tentativa numérica até o próximo separador ou símbolo capaz de iniciar outro token; não emitir seu prefixo válido isoladamente. |
-| `ESCAPE_INVALIDO` | Escape malformado ou valor Unicode acima de U+10FFFF | Consumir até o fechamento da string ou até antes da quebra proibida; emitir um erro para a string. |
+| `ESCAPE_INVALIDO` | Escape malformado, incluindo escape Unicode com chaves fora do formato de um a seis dígitos hexadecimais | Consumir até o fechamento da string ou até antes da quebra proibida; emitir um erro para a string. |
 | `STRING_NAO_TERMINADA` | String chega a quebra proibida ou EOF sem fechamento | Consumir até antes da quebra, ou até EOF; retomar na quebra quando houver. |
 | `COMENTARIO_NAO_TERMINADO` | Bloco ainda aberto em EOF | Consumir até EOF; erro começa na abertura externa. |
 | `INTERPOLACAO_INVALIDA` | Cifrão sem escape fora de uma string bruta e sem identificador ou `{` logo depois | O erro aponta para o cifrão. A análise da string continua. |
