@@ -3,6 +3,7 @@ set(padrao_diagnosticos "Linha \\| Encontrado \\| Esperado \\| Mensagem[^\r\n]*[
 foreach(expressao
         "a ? b : c" "throw obj..f()" "obj?..x..save()" "a?[i]"
         "f<int>(name: x)" "new C<int>.new(x: 1)" "C.new" "#[]="
+        "await.C<int>.new()" "p.when<int>.new" "p.get()" "throw (a++).x"
         "(a, name: b)" "<int>[1, ...xs]" "{'a': 1}"
         "switch (v) { _ => 1 }" "(int x) => x + 1" "await f()")
     file(WRITE "${entrada}" "void f() { var x = ${expressao}; }")
@@ -11,6 +12,24 @@ foreach(expressao
         message(FATAL_ERROR "CLI rejeitou expressao valida ${expressao}: ${saida}")
     endif()
 endforeach()
+
+file(WRITE "${entrada}" [=[
+void f() {
+    var a = p.get<int>.new();
+    var b = p.when<int>.new();
+    var c = throw value++.member;
+    var d = throw (value++).member;
+}
+]=])
+execute_process(COMMAND "${PROGRAMA}" "${entrada}"
+    RESULT_VARIABLE status OUTPUT_VARIABLE saida)
+string(REGEX MATCH "${padrao_diagnosticos}" diagnosticos "${saida}")
+if(NOT status EQUAL 0 OR NOT diagnosticos MATCHES "\n2 *\\|[^\n]*Construtor exige nome de tipo"
+   OR NOT diagnosticos MATCHES "\n4 *\\|[^\n]*Seletor apos incremento"
+   OR diagnosticos MATCHES "\n[35] *\\|"
+   OR NOT saida MATCHES "Resultado: sintaxe invalida")
+    message(FATAL_ERROR "CLI nao recuperou apos construtor ou throw invalido: ${saida}")
+endif()
 
 file(WRITE "${entrada}" [=[
 void f() {

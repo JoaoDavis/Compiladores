@@ -29,7 +29,19 @@ comparação e seus operandos. Também verifica a chamada em `-super<T>()` e o
 seletor após agrupamento em `(-super)<T>`. A CLI diagnostica `-super<T>` e
 `~super<T>[0]` nas respectivas linhas e recupera a declaração válida entre elas.
 
-Foi executada uma comparação adicional de validade de 4.438 combinações de
+Os testes exercitam `p.when<int>.new()` como chamada de construtor e rejeitam
+`p.get<int>.new()`, pois `get` pode nomear um membro, mas não um tipo nessa
+produção. A CLI verifica as linhas dos diagnósticos e a retomada na declaração
+seguinte. O lexer classifica `augment` como `IDENTIFICADOR`, mas a gramática
+o admite como identificador embutido. O parser preserva o token e interpreta
+seu lexema para aceitar `p.augment()` e rejeitar `augment.new()`.
+
+A API e a CLI distinguem `throw (value++).member` de
+`throw value++.member`. A API também verifica a rejeição do seletor após
+incremento em funções de seta, atribuições e condicionais, e confirma a
+recuperação do argumento seguinte pela sua faixa na AST.
+
+Foi executada uma comparação adicional de validade de 4.621 combinações de
 operadores, atribuições, seletores, símbolos, coleções, registros, funções e padrões contra o parser ANTLR 4.9.3 gerado da
 gramática fixada; após as correções, não houve divergências nesse conjunto.
 O [procedimento de reprodução](../tools/conformidade/README.md) e o corpus estão

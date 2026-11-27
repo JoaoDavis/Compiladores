@@ -499,6 +499,31 @@ static void verificar_cadeia_de_cascatas(void) {
     liberar_resultado_lexico(&lexico);
 }
 
+static void verificar_recuperacao_construtor_e_throw(void) {
+    const char *fonte = "void f() { var a = p.get<int>.new(); print(1); "
+                        "var b = g(throw value++.member, print(2)); }";
+    const char *acesso = "p.get<int>.new";
+    const char *chamadas[] = {"print(1)", "print(2)"};
+    size_t inicio = (size_t)(strstr(fonte, acesso) - fonte);
+    const NoSintatico *no;
+    ResultadoLexico lexico;
+    ResultadoSintatico sintatico;
+    VERIFICAR(analisar_lexico((const unsigned char *)fonte, strlen(fonte), &lexico));
+    VERIFICAR(analisar_sintatico((const unsigned char *)fonte, strlen(fonte),
+                                &lexico, &sintatico));
+    VERIFICAR(!sintatico.valido && sintatico.quantidade_erros >= 2);
+    no = procurar_faixa(sintatico.raiz, NO_ACESSO, inicio, inicio + strlen(acesso));
+    VERIFICAR(no && no->recuperado);
+    for (size_t i = 0; i < sizeof(chamadas) / sizeof(chamadas[0]); ++i) {
+        inicio = (size_t)(strstr(fonte, chamadas[i]) - fonte);
+        no = procurar_faixa(sintatico.raiz, NO_CHAMADA, inicio,
+                           inicio + strlen(chamadas[i]));
+        VERIFICAR(no && !no->recuperado);
+    }
+    liberar_resultado_sintatico(&sintatico);
+    liberar_resultado_lexico(&lexico);
+}
+
 static void verificar_argumento_nomeado(void) {
     const char *fonte = "void f() { var x = g(a, name: b + c); }";
     const char *trecho = "name: b + c";
@@ -874,6 +899,18 @@ int main(void) {
     verificar_argumento_nomeado();
     verificar_cadeia_de_cascatas();
     verificar_construtor_new_generico();
+    verificar_recuperacao_construtor_e_throw();
+    verificar_expressao("void f() { var x = p.when<int>.new(); }",
+                        "p.when<int>.new()", NO_CHAMADA, NO_ACESSO, NO_PARAMETRO, "(");
+    verificar_familia("void f() { var x = get.new(); print(1); }", 0, NO_CHAMADA);
+    verificar_familia("void f() { var x = get.C.new(); print(1); }", 0, NO_CHAMADA);
+    verificar_familia("void f() { var x = Function.new(); print(1); }", 0, NO_CHAMADA);
+    verificar_familia("void f() { var x = augment.new(); print(1); }", 0, NO_CHAMADA);
+    verificar_familia("void f() { var x = () => a++.x; }", 0, NO_FUNCAO);
+    verificar_familia("void f() { var x = a = b++.x; }", 0, NO_ATRIBUICAO);
+    verificar_familia("void f() { var x = a ? b : c++[0]; }", 0, NO_CONDICIONAL);
+    verificar_familia("void f() { var x = throw a++[0]; print(1); }", 0, NO_CHAMADA);
+    verificar_unario("void f() { var x = throw (a++).x; }", "throw (a++).x", NO_ACESSO, "throw");
     verificar_familia("void f() { var a = new C<int>.new(); var b = const C<int>.new(x: 1); }", 1, NO_CHAMADA);
     verificar_familia("void f() { var x = f<int Function({required String name})>(); }", 1, NO_CHAMADA);
     verificar_familia("void f() { var x = f<(int x, {String name})>(); }", 1, NO_CHAMADA);

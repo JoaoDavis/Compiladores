@@ -337,16 +337,23 @@ static int fechar_generico(Parser *p, NoSintatico *no) {
     return exigir(p, ">", no);
 }
 
+static int identificador_de_tipo(const Parser *p, const Token *t) {
+    if (igual_token(p, t, "await") || igual_token(p, t, "yield"))
+        return !p->contexto_async;
+    /* O lexer entrega augment como IDENTIFICADOR; Dart o trata como built-in. */
+    if (igual_token(p, t, "augment")) return 0;
+    return strcmp(t->tipo, "IDENTIFICADOR") == 0 ||
+           igual_token(p, t, "dynamic") || igual_token(p, t, "type") ||
+           igual_token(p, t, "async") || igual_token(p, t, "sync") ||
+           igual_token(p, t, "base") || igual_token(p, t, "sealed") ||
+           igual_token(p, t, "when") || igual_token(p, t, "on") ||
+           igual_token(p, t, "show") || igual_token(p, t, "hide") ||
+           igual_token(p, t, "of");
+}
+
 static int inicia_nome_tipo(Parser *p) {
-    if (aceita(p, "await") || aceita(p, "yield")) return !p->contexto_async;
-    return strcmp(atual(p)->tipo, "IDENTIFICADOR") == 0 ||
-           aceita(p, "void") || aceita(p, "dynamic") ||
-           aceita(p, "Function") || aceita(p, "type") ||
-           aceita(p, "async") || aceita(p, "sync") ||
-           aceita(p, "base") || aceita(p, "sealed") ||
-           aceita(p, "when") || aceita(p, "on") ||
-           aceita(p, "show") || aceita(p, "hide") ||
-           aceita(p, "of");
+    return identificador_de_tipo(p, atual(p)) ||
+           aceita(p, "void") || aceita(p, "Function");
 }
 
 static NoSintatico *lista_tipos_com_limites(Parser *p, const char *abertura,
@@ -857,16 +864,12 @@ static void campo_registro(Parser *p, NoSintatico *registro) {
     } else filho(p, registro, expressao_embutida(p));
 }
 
-static int nome_tipo_designacao(Parser *p) {
-    return inicia_nome_tipo(p) && !aceita(p, "void") && !aceita(p, "Function");
-}
-
 static void designacao_construtor(Parser *p, NoSintatico *chamada) {
     NoSintatico *designacao = novo(p, NO_TIPO);
     int segmentos = 1;
     int pode_qualificar = 1;
     int tem_argumentos_tipo;
-    if (nome_tipo_designacao(p))
+    if (identificador_de_tipo(p, atual(p)))
         filho(p, designacao, folha(p, NO_NOME));
     else {
         erro(p, "nome de tipo", "Designacao de construtor esperada");
@@ -877,7 +880,7 @@ static void designacao_construtor(Parser *p, NoSintatico *chamada) {
             erro(p, "argumentos", "Qualificacao de construtor invalida");
             designacao->recuperado = 1;
         }
-        pode_qualificar = nome_tipo_designacao(p);
+        pode_qualificar = identificador_de_tipo(p, atual(p));
         if (nome(p) || aceita(p, "new"))
             filho(p, designacao, folha(p, NO_NOME));
         else exigir(p, "nome", designacao);
@@ -1308,16 +1311,29 @@ static int operacao_nao_associativa(const Parser *p, const NoSintatico *no,
     return 0;
 }
 
+static int no_identificador_de_tipo(const Parser *p, const NoSintatico *no) {
+    size_t inicio = 0, fim = p->lexico->quantidade_tokens;
+    if (no->tipo != NO_NOME) return 0;
+    while (inicio < fim) {
+        size_t meio = inicio + (fim - inicio) / 2;
+        const Token *token = &p->lexico->tokens[meio];
+        if (token->inicio < no->inicio) inicio = meio + 1;
+        else if (token->inicio > no->inicio) fim = meio;
+        else return identificador_de_tipo(p, token);
+    }
+    return 0;
+}
+
 static int nome_tipo_construtor(const Parser *p, const NoSintatico *no) {
     if (no->tipo == NO_ACESSO && no->operador_inicio < p->tamanho &&
         p->entrada[no->operador_inicio] == '<' && no->quantidade_filhos >= 1)
         no = no->filhos[0];
-    if (no->tipo == NO_NOME) return atribuivel_incremento(p, no);
+    if (no->tipo == NO_NOME) return no_identificador_de_tipo(p, no);
     return no->tipo == NO_ACESSO && no->quantidade_filhos == 2 &&
            no->operador_inicio < p->tamanho &&
            p->entrada[no->operador_inicio] == '.' &&
-           no->filhos[0]->tipo == NO_NOME && no->filhos[1]->tipo == NO_NOME &&
-           atribuivel_incremento(p, no->filhos[0]);
+           no_identificador_de_tipo(p, no->filhos[0]) &&
+           no_identificador_de_tipo(p, no->filhos[1]);
 }
 
 static int no_super(const Parser *p, const NoSintatico *no) {
@@ -1424,10 +1440,14 @@ static NoSintatico *continuar_expressao(Parser *p, NoSintatico *esq,
         }
         if (esq->tipo == NO_CASCATA && !aceita(p, "..") &&
             !aceita(p, "?..")) break;
-        if ((operador_no(p, esq, "++") || operador_no(p, esq, "--")) &&
+        if (min_prec <= 16 && !esq->recuperado &&
+            (operador_no(p, esq, "++") || operador_no(p, esq, "--")) &&
             (aceita(p, ".") || aceita(p, "?.") || aceita(p, "[") ||
              indice_nulo || aceita(p, "(") ||
-             aceita(p, "!") || aceita(p, "++") || aceita(p, "--"))) break;
+             aceita(p, "!") || aceita(p, "++") || aceita(p, "--"))) {
+            erro(p, "fim da expressao pos-fixada", "Seletor apos incremento");
+            esq->recuperado = 1;
+        }
         if (aceita(p, "<") && 16 >= min_prec &&
             !operador_no(p, esq, "++") && !operador_no(p, esq, "--") &&
             /* O seletor pertence ao operando de um prefixo. Um prefixo

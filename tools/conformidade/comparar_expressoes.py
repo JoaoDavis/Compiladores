@@ -172,6 +172,21 @@ expressions += ['f<T>> b', 'f<T>>> b', 'f<T>>>> b', 'f<List<T>>>> b',
                 '#> =', '#> >', '#> >>', '#> > >',
                 'switch (v) { > = 0 => a }', '[if (v case > = 0) a]',
                 '[> = 0] = v', '[> > 0] = v']
+expressions += [name + suffix
+                for name in ['get', 'Function', 'get.C', 'p.get', 'p.C', 'p.when',
+                             'await.C', 'dynamic', 'type', '(C)', 'p?.C',
+                             'augment', 'p.augment', 'augment.C']
+                for suffix in ['.new', '.new()', '<T>.new', '<T>.new()',
+                               '<T>.new.x', '.new = a', '.new++']]
+expressions += ['throw ' + operand + suffix
+                for operand in ['a++', '(a++)', 'a--', '(a--)', 'a']
+                for suffix in ['[0]', '.x', '!', '()', '<T>', '..x', ' + b', '']]
+expressions += ['new augment()', 'new augment.C()', 'new p.augment()',
+                'p.augment()', 'augment.foo()']
+expressions += [form.format(operand + suffix)
+                for form in ['() => {}', 'a = {}', 'a ? b : {}', 'f({}, 2)']
+                for operand in ['a++', '(a++)']
+                for suffix in ['[0]', '.x', '!', '()', ' < b']]
 data = '\n'.join(expressions) + '\n'
 reference = subprocess.run(['java', '-cp', 'build/antlr-dart;build/antlr-4.9.3-complete.jar', 'ProbeLote'],
                            input=data, capture_output=True, text=True, encoding='utf-8', errors='replace', check=True)
