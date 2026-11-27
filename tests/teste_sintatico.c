@@ -712,7 +712,12 @@ static void verificar_matriz_precedencia(void) {
                 (operadores[i].nivel == 3 || operadores[i].nivel == 4)) continue;
             snprintf(trecho, sizeof(trecho), "a %s b %s c", operadores[i].texto, operadores[j].texto);
             snprintf(fonte, sizeof(fonte), "void f() { var x = %s; }", trecho);
-            if (operadores[i].nivel < operadores[j].nivel)
+            if (strcmp(operadores[i].texto, "<") == 0 &&
+                (strcmp(operadores[j].texto, ">>") == 0 ||
+                 strcmp(operadores[j].texto, ">>>") == 0))
+                verificar_expressao(fonte, trecho, NO_OPERACAO, NO_ACESSO, NO_NOME,
+                                    operadores[j].texto + 1);
+            else if (operadores[i].nivel < operadores[j].nivel)
                 verificar_par_operadores(fonte, trecho, NO_OPERACAO, operadores[i].texto, operadores[j].texto, 1);
             else
                 verificar_par_operadores(fonte, trecho, NO_OPERACAO, operadores[j].texto, operadores[i].texto, 0);
@@ -789,7 +794,42 @@ static void verificar_faixas_literais(void) {
     }
 }
 
+static void verificar_operadores_maior_separados(void) {
+    verificar_expressao("void f() { var x = a > /* separador */ > b + c; }",
+                        "a > /* separador */ > b + c", NO_OPERACAO, NO_NOME,
+                        NO_OPERACAO, "> /* separador */ >");
+    verificar_expressao("void f() { var x = a > = b; }", "a > = b",
+                        NO_OPERACAO, NO_NOME, NO_NOME, "> =");
+    verificar_expressao("void f() { var x = a > >> = b; }", "a > >> = b",
+                        NO_ATRIBUICAO, NO_NOME, NO_NOME, "> >> =");
+    verificar_expressao("void f() { var x = super<T> > a; }", "super<T> > a",
+                        NO_OPERACAO, NO_NOME, NO_OPERACAO, "<");
+    verificar_expressao("void f() { var x = super<T> > a; }", "T> > a",
+                        NO_OPERACAO, NO_NOME, NO_NOME, "> >");
+    verificar_expressao("void f() { var x = obj..x >> = a; }", "obj..x >> = a",
+                        NO_CASCATA, NO_NOME, NO_ATRIBUICAO, "..");
+    verificar_expressao("void f() { var x = obj..x >> = a; }", "x >> = a",
+                        NO_ATRIBUICAO, NO_NOME, NO_NOME, ">> =");
+    verificar_familia("void f() { var x = a > = b < c; print(1); }", 0, NO_CHAMADA);
+    verificar_familia("void f() { var x = a > > ; print(1); }", 0, NO_CHAMADA);
+    verificar_familia("void f() { var x = a is /* tipo */ ! T > = b; print(1); }", 0, NO_CHAMADA);
+    verificar_familia("void f() { var x = a is T? ?; print(1); }", 0, NO_CHAMADA);
+    verificar_familia("void f() { var x = a is p.q.T; print(1); }", 0, NO_CHAMADA);
+    verificar_familia("void f() { var x = f<void? Function()>(); print(1); }", 0, NO_CHAMADA);
+    verificar_familia("void f() { var x = f<Function<T>(T), await, yield>(); }", 1, NO_CHAMADA);
+    verificar_familia("void f() { var x = f<p.get>(); print(1); }", 0, NO_CHAMADA);
+    verificar_familia("void f() { var x = #> > >; }", 1, NO_LITERAL);
+    verificar_familia("void f() { var x = switch (v) { > = 0 => 1 }; }", 1, NO_PADRAO);
+    verificar_expressao("void f() { var x = f<T>> b; }", "f<T>> b",
+                        NO_OPERACAO, NO_ACESSO, NO_NOME, ">");
+    verificar_expressao("void f() { var x = f<T>> b; }", "f<T>",
+                        NO_ACESSO, NO_NOME, NO_TIPO, "<");
+    verificar_expressao("void f() { var x = f<T>>>> b; }", "f<T>>>> b",
+                        NO_OPERACAO, NO_ACESSO, NO_NOME, ">>>");
+}
+
 int main(void) {
+    verificar_operadores_maior_separados();
     verificar_expressao("void f() { var x = a is T? Function() Function(); }",
                        "a is T? Function() Function()", NO_OPERACAO, NO_NOME, NO_TIPO, "is");
     verificar_familia("void f() { var x = a is T? ..method(); }", 1, NO_CASCATA);

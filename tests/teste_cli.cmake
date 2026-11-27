@@ -117,7 +117,7 @@ endif()
 set(operadores "*" "/" "~/" "%" "+" "-" "<<" ">>" ">>>"
     "&" "^" "|" "<" ">" "<=" ">=" "==" "!=" "&&" "||" "??"
     "=" "*=" "/=" "~/=" "%=" "+=" "-=" "<<=" ">>=" ">>>="
-    "&=" "^=" "|=" "??=")
+    "&=" "^=" "|=" "??=" "> =" "> /* separador */ >" ">> >" "> > =" "> >> =")
 foreach(operador IN LISTS operadores)
     file(WRITE "${entrada}" "void f() { a ${operador} b; }")
     execute_process(COMMAND "${PROGRAMA}" "${entrada}"
@@ -131,6 +131,33 @@ foreach(operador IN LISTS operadores)
     if(NOT status EQUAL 0 OR NOT saida MATCHES "Expressao esperada"
        OR NOT saida MATCHES "Resultado: sintaxe invalida")
         message(FATAL_ERROR "CLI aceitou operando ausente para ${operador}: ${saida}")
+    endif()
+endforeach()
+
+file(WRITE "${entrada}" "void f() {\n var a = x > > ;\n obj..value >> = n;\n var b = y > = ;\n}")
+execute_process(COMMAND "${PROGRAMA}" "${entrada}"
+    RESULT_VARIABLE status OUTPUT_VARIABLE saida)
+if(NOT status EQUAL 0 OR NOT saida MATCHES "2 \\| [^\n]*Expressao esperada"
+   OR NOT saida MATCHES "4 \\| [^\n]*Expressao esperada"
+   OR saida MATCHES "3 \\| [^\n]*(Expressao esperada|Token esperado ausente)"
+   OR NOT saida MATCHES "Resultado: sintaxe invalida")
+    message(FATAL_ERROR "CLI nao recuperou os operadores separados: ${saida}")
+endif()
+
+file(WRITE "${entrada}"
+    "void f() { var x = f<T>>>> b; var s = #> > >; var y = switch (v) { > = 0 => x }; var r = f<Function<T>(T), await, yield>(); }")
+execute_process(COMMAND "${PROGRAMA}" "${entrada}"
+    RESULT_VARIABLE status OUTPUT_VARIABLE saida)
+if(NOT status EQUAL 0 OR NOT saida MATCHES "Resultado: sintaxe valida")
+    message(FATAL_ERROR "CLI rejeitou operadores ou tipos em seletores: ${saida}")
+endif()
+
+foreach(expressao "a is ! T > = b" "a is T? ?" "a is p.q.T" "f<void? Function()>()")
+    file(WRITE "${entrada}" "void f() { var x = ${expressao}; print(1); }")
+    execute_process(COMMAND "${PROGRAMA}" "${entrada}"
+        RESULT_VARIABLE status OUTPUT_VARIABLE saida)
+    if(NOT status EQUAL 0 OR NOT saida MATCHES "Resultado: sintaxe invalida")
+        message(FATAL_ERROR "CLI aceitou expressao de tipo invalida ${expressao}: ${saida}")
     endif()
 endforeach()
 

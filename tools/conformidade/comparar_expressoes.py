@@ -155,6 +155,19 @@ expressions += [prefix + designation + '()' for prefix in ['new ', 'const ']
                 for designation in ['p.C.new', 'A.B.C.D', 'C?', '(int, int)',
                                     'int Function()', 'void', 'dynamic',
                                     'A<T>.B', 'A<T>.B.C', 'A.B<T>.C', 'A.B.C<T>']]
+gt_ops = ['> =', '> >', '> /* separador */ >', '> >>', '>> >', '> > >',
+          '> > =', '> >=', '>> =', '> >>=', '> >> =', '>> >=', '>>> =']
+expressions += [left + ' ' + op + right for op in gt_ops
+                for left in ['a', 'super', '-super', 'f<T>', 'obj..value']
+                for right in [' b', ' b + c', ' b < c', '']]
+expressions += ['super<T> > a', 'super<T>() > a', 'super<T>', 'a > = b < c']
+expressions += ['f<T>> b', 'f<T>>> b', 'f<T>>>> b', 'f<List<T>>>> b',
+                'a is /* tipo */ ! T > = b', 'a is ! T > b', 'a is T? ?',
+                'a is p.q.T', 'f<void? Function()>()', 'f<p.get>()',
+                'f<Function<T>(T), await, yield>()',
+                '#> =', '#> >', '#> >>', '#> > >',
+                'switch (v) { > = 0 => a }', '[if (v case > = 0) a]',
+                '[> = 0] = v', '[> > 0] = v']
 data = '\n'.join(expressions) + '\n'
 reference = subprocess.run(['java', '-cp', 'build/antlr-dart;build/antlr-4.9.3-complete.jar', 'ProbeLote'],
                            input=data, capture_output=True, text=True, encoding='utf-8', errors='replace', check=True)

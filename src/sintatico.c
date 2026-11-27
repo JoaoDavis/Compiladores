@@ -238,11 +238,13 @@ static NoSintatico *expressao_embutida(Parser *p) {
 }
 static NoSintatico *tipo(Parser *p);
 static int precedencia(Parser *p);
+static int operador_maior(const Parser *p, unsigned *tokens);
+static void consumir_operador(Parser *p, NoSintatico *no);
 static NoSintatico *padrao(Parser *p);
 static int inicia_padrao_objeto(Parser *p, size_t *abertura);
 static NoSintatico *parametros(Parser *p);
 static int possivel_tipo(Parser *p);
-static int argumentos_tipo_em_seletor(Parser *p, int parametros);
+static int argumentos_tipo_em_seletor(Parser *p, int parametros, int exige_chamada);
 static int argumentos_tipo_em_padrao(Parser *p);
 static NoSintatico *comando(Parser *p);
 static NoSintatico *declaracao(Parser *p, int membro);
@@ -336,6 +338,7 @@ static int fechar_generico(Parser *p, NoSintatico *no) {
 }
 
 static int inicia_nome_tipo(Parser *p) {
+    if (aceita(p, "await") || aceita(p, "yield")) return !p->contexto_async;
     return strcmp(atual(p)->tipo, "IDENTIFICADOR") == 0 ||
            aceita(p, "void") || aceita(p, "dynamic") ||
            aceita(p, "Function") || aceita(p, "type") ||
@@ -401,10 +404,14 @@ static int interrogacao_de_tipo(Parser *p) {
 
 static NoSintatico *tipo(Parser *p) {
     NoSintatico *no;
+    int eh_void = aceita(p, "void");
+    int sem_retorno = aceita(p, "Function") && (proximo(p, "<") || proximo(p, "("));
     if (!entrar(p)) return folha(p, NO_RECUPERADO);
     ++p->profundidade_tipo;
     no = novo(p, NO_TIPO);
-    if (tomar(p, "(")) {
+    if (sem_retorno) {
+        /* Function seguido de parametros comeca a cauda do tipo. */
+    } else if (tomar(p, "(")) {
         while (!fim(p) && !aceita(p, ")")) {
             if (tomar(p, "{")) {
                 while (!fim(p) && !aceita(p, "}")) {
@@ -422,17 +429,21 @@ static NoSintatico *tipo(Parser *p) {
         }
         exigir(p, ")", no);
     } else if (inicia_nome_tipo(p)) {
+        int function_nomeado = aceita(p, "Function");
         filho(p, no, folha(p, NO_NOME));
-        while (tomar(p, ".")) {
-            if (nome(p)) filho(p, no, folha(p, NO_NOME));
+        if (!eh_void && !function_nomeado && tomar(p, ".")) {
+            function_nomeado = aceita(p, "Function");
+            if (inicia_nome_tipo(p) && !aceita(p, "void"))
+                filho(p, no, folha(p, NO_NOME));
             else exigir(p, "nome", no);
         }
-        if (aceita(p, "<")) filho(p, no, lista_tipos_com_limites(p, "<", ">", 0));
+        if (!eh_void && !function_nomeado && aceita(p, "<"))
+            filho(p, no, lista_tipos_com_limites(p, "<", ">", 0));
     } else {
         erro(p, "tipo", "Tipo esperado");
         no->recuperado = 1;
     }
-    while (interrogacao_de_tipo(p)) consumir(p);
+    if (!eh_void && interrogacao_de_tipo(p)) consumir(p);
     while (tomar(p, "Function")) {
         if (aceita(p, "<")) filho(p, no, lista_tipos(p, "<", ">"));
         if (exigir(p, "(", no)) {
@@ -474,13 +485,16 @@ static int literal(const Parser *p) {
 
 static int operador_simbolo(const Parser *p) {
     static const char *const operadores[] = {
-        "~", "*", "/", "%", "~/", "+", "-", "<<", ">>", ">>>",
-        ">", ">=", "<", "<=", "==", "&", "^", "|", NULL
+        "~", "*", "/", "%", "~/", "+", "-", "<<",
+        "<", "<=", "==", "&", "^", "|", NULL
     };
+    unsigned tokens;
+    int prec;
     size_t i;
     for (i = 0; operadores[i]; ++i)
         if (aceita(p, operadores[i])) return 1;
-    return 0;
+    prec = operador_maior(p, &tokens);
+    return prec == 8 || prec == 12;
 }
 
 static NoSintatico *argumentos(Parser *p) {
@@ -504,22 +518,68 @@ static NoSintatico *argumentos(Parser *p) {
     return no;
 }
 
+/* Dart.g le > e = separadamente. O lexer tambem emite formas compactas. */
+static int operador_maior(const Parser *p, unsigned *tokens) {
+    Parser seguinte = *p;
+    unsigned sinais = 0;
+    int tem_igual = 0;
+    *tokens = 0;
+    while (sinais < 3) {
+        const Token *t = atual(&seguinte);
+        unsigned largura;
+        int termina_igual;
+        if (!(aceita(&seguinte, ">") || aceita(&seguinte, ">>") ||
+              aceita(&seguinte, ">>>") || aceita(&seguinte, ">=") ||
+              aceita(&seguinte, ">>=") || aceita(&seguinte, ">>>="))) break;
+        termina_igual = p->entrada[t->inicio + t->tamanho - 1] == '=';
+        largura = (unsigned)t->tamanho - (unsigned)termina_igual;
+        if (sinais + largura > 3) break;
+        sinais += largura;
+        ++*tokens;
+        consumir(&seguinte);
+        if (termina_igual) {
+            tem_igual = 1;
+            break;
+        }
+    }
+    if (!sinais) return 0;
+    if (!tem_igual && aceita(&seguinte, "=")) {
+        ++*tokens;
+        tem_igual = 1;
+    }
+    if (sinais == 1) return 8;
+    return tem_igual ? 1 : 12;
+}
+
+static void consumir_operador(Parser *p, NoSintatico *no) {
+    unsigned tokens = 1;
+    marcar_operador(p, no);
+    if (p->entrada[no->operador_inicio] == '>') operador_maior(p, &tokens);
+    while (tokens--) consumir(p);
+    no->operador_fim = pos_fim(p);
+}
+
 static int precedencia(Parser *p) {
+    const Token *t = atual(p);
+    if (t->tamanho && t->inicio < p->tamanho && p->entrada[t->inicio] == '>') {
+        unsigned tokens;
+        return operador_maior(p, &tokens);
+    }
     if (aceita(p, "=") || aceita(p, "+=") || aceita(p, "-=") ||
         aceita(p, "*=") || aceita(p, "/=") || aceita(p, "?" "?=") ||
-        aceita(p, "<<=") || aceita(p, ">>=") || aceita(p, ">>>=") ||
+        aceita(p, "<<=") ||
         aceita(p, "&=") || aceita(p, "|=") || aceita(p, "^=") ||
         aceita(p, "%=") || aceita(p, "~/=")) return 1;
     if (aceita(p, "??")) return 4;
     if (aceita(p, "||")) return 5;
     if (aceita(p, "&&")) return 6;
     if (aceita(p, "==") || aceita(p, "!=")) return 7;
-    if (aceita(p, "<") || aceita(p, ">") || aceita(p, "<=") ||
-        aceita(p, ">=") || aceita(p, "is") || aceita(p, "as")) return 8;
+    if (aceita(p, "<") || aceita(p, "<=") || aceita(p, "is") ||
+        aceita(p, "as")) return 8;
     if (aceita(p, "|")) return 9;
     if (aceita(p, "^")) return 10;
     if (aceita(p, "&")) return 11;
-    if (aceita(p, "<<") || aceita(p, ">>") || aceita(p, ">>>")) return 12;
+    if (aceita(p, "<<")) return 12;
     if (aceita(p, "+") || aceita(p, "-")) return 13;
     if (aceita(p, "*") || aceita(p, "/") || aceita(p, "~/") || aceita(p, "%")) return 14;
     return 0;
@@ -798,7 +858,6 @@ static void campo_registro(Parser *p, NoSintatico *registro) {
 }
 
 static int nome_tipo_designacao(Parser *p) {
-    if (aceita(p, "await") || aceita(p, "yield")) return nome(p);
     return inicia_nome_tipo(p) && !aceita(p, "void") && !aceita(p, "Function");
 }
 
@@ -861,7 +920,7 @@ static NoSintatico *primaria(Parser *p) {
             exigir(p, "]", no);
             tomar(p, "=");
         } else if (operador_simbolo(p)) {
-            consumir(p);
+            consumir_operador(p, no);
         } else exigir(p, "nome de simbolo", no);
         encerrar(p, no);
     } else if (fecha_parenteses_seguido_de_corpo(p)) {
@@ -871,7 +930,7 @@ static NoSintatico *primaria(Parser *p) {
         encerrar(p, no);
     } else if (aceita(p, "[") || aceita(p, "{")) {
         no = colecao(p, aceita(p, "[") ? "]" : "}");
-    } else if (aceita(p, "<") && argumentos_tipo_em_seletor(p, 1)) {
+    } else if (aceita(p, "<") && argumentos_tipo_em_seletor(p, 1, 1)) {
         no = novo(p, NO_FUNCAO);
         filho(p, no, lista_tipos(p, "<", ">"));
         filho(p, no, parametros(p));
@@ -1087,7 +1146,7 @@ static size_t limite_guarda_switch(Parser *p) {
 }
 
 /* Verifica a producao sem alterar a posicao, os diagnosticos ou a AST reais. */
-static int lista_tipos_termina_em(Parser *p, size_t fim_posicao, int parametros) {
+static int lista_tipos_termina_em(Parser *p, const Parser *seguinte, int parametros) {
     Parser *sonda = malloc(sizeof(*sonda));
     ResultadoSintatico *resultado = calloc(1, sizeof(*resultado));
     int valido, falhou;
@@ -1109,14 +1168,15 @@ static int lista_tipos_termina_em(Parser *p, size_t fim_posicao, int parametros)
     falhou = setjmp(sonda->falha_alocacao);
     if (!falhou) lista_tipos_com_limites(sonda, "<", ">", parametros);
     valido = !falhou && !resultado->quantidade_erros &&
-             sonda->posicao == fim_posicao && !sonda->gt_pendente &&
-             !sonda->igual_pendente;
+             sonda->posicao == seguinte->posicao &&
+             sonda->gt_pendente == seguinte->gt_pendente &&
+             sonda->igual_pendente == seguinte->igual_pendente;
     liberar_sonda(sonda, resultado);
     if (falhou) longjmp(p->falha_alocacao, 1);
     return valido;
 }
 
-static int argumentos_tipo_em_seletor(Parser *p, int parametros) {
+static int argumentos_tipo_em_seletor(Parser *p, int parametros, int exige_chamada) {
     size_t i;
     int nivel = 0;
     if (!aceita(p, "<")) return 0;
@@ -1127,17 +1187,16 @@ static int argumentos_tipo_em_seletor(Parser *p, int parametros) {
         if (igual_token(p, t, "<")) ++nivel;
         else if (t->tamanho && t->inicio + t->tamanho <= p->tamanho &&
                  p->entrada[t->inicio] == '>') {
-            for (j = 0; j < t->tamanho && p->entrada[t->inicio + j] == '>'; ++j)
+            for (j = 0; nivel && j < t->tamanho && p->entrada[t->inicio + j] == '>'; ++j)
                 --nivel;
-            if (nivel <= 0) {
+            if (nivel == 0) {
                 Parser seguinte = *p;
-                if (j != t->tamanho ||
-                    i + 1 >= p->lexico->quantidade_tokens) return 0;
-                t = &p->lexico->tokens[i + 1];
-                seguinte.posicao = i + 1;
-                if (parametros)
-                    return igual_token(p, t, "(") &&
-                           lista_tipos_termina_em(p, i + 1, parametros);
+                seguinte.posicao = i;
+                while (j--) fechar_generico(&seguinte, NULL);
+                if (exige_chamada)
+                    return aceita(&seguinte, "(") &&
+                           lista_tipos_termina_em(p, &seguinte, parametros);
+                t = atual(&seguinte);
                 return (igual_token(p, t, "(") || igual_token(p, t, ".") ||
                        igual_token(p, t, "?.") ||
                        igual_token(p, t, "[") || igual_token(p, t, "!") ||
@@ -1147,7 +1206,7 @@ static int argumentos_tipo_em_seletor(Parser *p, int parametros) {
                        igual_token(p, t, "}") || igual_token(p, t, "?") ||
                        igual_token(p, t, ":") || igual_token(p, t, "=>") ||
                        precedencia(&seguinte) > 1) &&
-                       lista_tipos_termina_em(p, i + 1, parametros);
+                       lista_tipos_termina_em(p, &seguinte, parametros);
             }
         } else if (igual_token(p, t, ";")) return 0;
     }
@@ -1216,8 +1275,7 @@ static NoSintatico *secao_cascata(Parser *p) {
         atribuicao->inicio = seletor->inicio;
         atribuicao->linha = seletor->linha;
         filho(p, atribuicao, seletor);
-        marcar_operador(p, atribuicao);
-        consumir(p);
+        consumir_operador(p, atribuicao);
         ++p->sem_cascata;
         filho(p, atribuicao, expressao(p, 1));
         --p->sem_cascata;
@@ -1241,9 +1299,12 @@ static int operacao_nao_associativa(const Parser *p, const NoSintatico *no,
         return operador_no(p, no, "==") || operador_no(p, no, "!=");
     if (precedencia_atual == 8)
         return operador_no(p, no, "<") || operador_no(p, no, ">") ||
-               operador_no(p, no, "<=") || operador_no(p, no, ">=") ||
-               operador_no(p, no, "is") || operador_no(p, no, "is!") ||
-               operador_no(p, no, "as");
+               operador_no(p, no, "<=") ||
+               (no->tipo == NO_OPERACAO && no->operador_fim > no->operador_inicio &&
+                p->entrada[no->operador_inicio] == '>' &&
+                p->entrada[no->operador_fim - 1] == '=') ||
+               (no->tipo == NO_OPERACAO && no->quantidade_filhos == 2 &&
+                no->filhos[1]->tipo == NO_TIPO);
     return 0;
 }
 
@@ -1370,16 +1431,12 @@ static NoSintatico *continuar_expressao(Parser *p, NoSintatico *esq,
         if (aceita(p, "<") && 16 >= min_prec &&
             !operador_no(p, esq, "++") && !operador_no(p, esq, "--") &&
             !operacao_nao_associativa(p, esq, 8) &&
-            argumentos_tipo_em_seletor(p, 0)) {
+            argumentos_tipo_em_seletor(p, 0, no_super(p, esq))) {
             no = novo(p, NO_ACESSO);
             no->inicio = esq->inicio; no->linha = esq->linha;
             filho(p, no, esq);
             marcar_operador(p, no);
             filho(p, no, lista_tipos_com_limites(p, "<", ">", 0));
-            if (no_super(p, esq) && !aceita(p, "(")) {
-                erro(p, "argumentos", "Super generico exige chamada");
-                no->recuperado = 1;
-            }
             if (aceita(p, "(")) {
                 no->tipo = NO_CHAMADA;
                 marcar_operador(p, no);
@@ -1468,11 +1525,11 @@ static NoSintatico *continuar_expressao(Parser *p, NoSintatico *esq,
                 no->recuperado = 1;
             }
             filho(p, no, esq);
-            marcar_operador(p, no);
             if (aceita(p, "is") && proximo(p, "!")) {
+                marcar_operador(p, no);
                 consumir(p); consumir(p);
                 no->operador_fim = pos_fim(p);
-            } else consumir(p);
+            } else consumir_operador(p, no);
             if (operador_tipo) {
                 int anterior = p->tipo_em_expressao;
                 int void_invalido = aceita(p, "void") && !proximo(p, "Function");
@@ -1647,11 +1704,10 @@ static NoSintatico *padrao_primario(Parser *p, int permitir_sufixo) {
                (strncmp(p->lexico->tokens[p->posicao + 1].tipo, "INTEIRO_", 8) == 0 ||
                 strcmp(p->lexico->tokens[p->posicao + 1].tipo, "REAL") == 0)) {
         filho(p, no, primaria(p));
-    } else if (aceita(p, "==") || aceita(p, "!=") ||
-               aceita(p, "<") || aceita(p, "<=") ||
-               aceita(p, ">") || aceita(p, ">=")) {
+    } else if (precedencia(p) == 7 ||
+               (precedencia(p) == 8 && !aceita(p, "is") && !aceita(p, "as"))) {
         relacional = 1;
-        consumir(p);
+        consumir_operador(p, no);
         filho(p, no, expressao(p, 9));
     } else if ((!nome_seguido_de_guarda(p) && possivel_tipo(p)) ||
                inicia_padrao_objeto(p, NULL)) {
