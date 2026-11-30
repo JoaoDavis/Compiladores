@@ -4,8 +4,9 @@ Referência: `Dart.g` do SDK na tag `3.6.0`, blob
 `d4a7f9dfd0cb797a37e364c768101236f0d0e0bc`.
 
 Cada linha associa uma alternativa de produção (escolha `|`) a um ou mais
-identificadores da [matriz de cobertura](matriz-dart-3.6.md) e da
-[matriz de expressões](matriz-expressoes.md). Cada identificador nomeia um
+identificadores da [matriz de cobertura](matriz-dart-3.6.md), da
+[matriz de expressões](matriz-expressoes.md) e da
+[matriz de tipos](matriz-tipos.md). Cada identificador nomeia um
 par válido/inválido executado pela CLI; a coluna API da matriz geral indica
 quando filhos e faixas também são conferidos. Produções com uma única
 alternativa são exercitadas pelos mesmos casos da família.

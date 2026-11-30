@@ -217,6 +217,14 @@ static const NoSintatico *procurar_faixa(const NoSintatico *no,
     return NULL;
 }
 
+static int texto_no(const NoSintatico *no, const char *fonte, const char *trecho) {
+    size_t tamanho;
+    if (!no || !trecho || no->recuperado) return 0;
+    tamanho = strlen(trecho);
+    return no->fim >= no->inicio && no->fim - no->inicio == tamanho &&
+           memcmp(fonte + no->inicio, trecho, tamanho) == 0;
+}
+
 static void verificar_faixas_tipos_declarados(void) {
     const char *fonte =
         "typedef F = int Function(String x, {required int count});\n"
@@ -243,6 +251,7 @@ static void verificar_faixas_tipos_declarados(void) {
     ResultadoLexico lexico;
     ResultadoSintatico sintatico;
     size_t i;
+    const NoSintatico *typedef_moderno, *funcao;
     VERIFICAR(analisar_lexico((const unsigned char *)fonte, strlen(fonte), &lexico));
     VERIFICAR(analisar_sintatico((const unsigned char *)fonte, strlen(fonte), &lexico, &sintatico));
     VERIFICAR(sintatico.valido && sintatico.raiz->quantidade_filhos == 3);
@@ -253,6 +262,19 @@ static void verificar_faixas_tipos_declarados(void) {
                                              inicio + strlen(casos[i].trecho));
         VERIFICAR(no && no->linha == casos[i].linha && !no->recuperado);
     }
+    typedef_moderno = sintatico.raiz->filhos[0];
+    VERIFICAR(typedef_moderno->tipo == NO_TYPEDEF && typedef_moderno->quantidade_filhos == 2);
+    VERIFICAR(texto_no(typedef_moderno->filhos[0], fonte, "F"));
+    VERIFICAR(typedef_moderno->filhos[0]->tipo == NO_NOME);
+    VERIFICAR(texto_no(typedef_moderno->filhos[1], fonte,
+                       "int Function(String x, {required int count})"));
+    funcao = sintatico.raiz->filhos[2];
+    VERIFICAR(funcao->tipo == NO_FUNCAO && funcao->quantidade_filhos == 5);
+    VERIFICAR(texto_no(funcao->filhos[0], fonte, "Map<List<Box<T>>>?"));
+    VERIFICAR(texto_no(funcao->filhos[1], fonte, "make"));
+    VERIFICAR(texto_no(funcao->filhos[2], fonte, "<T>"));
+    VERIFICAR(texto_no(funcao->filhos[3], fonte, "(T input, [F? callback])"));
+    VERIFICAR(texto_no(funcao->filhos[4], fonte, "{ return input; }"));
     liberar_resultado_sintatico(&sintatico);
     liberar_resultado_lexico(&lexico);
 }
@@ -264,7 +286,7 @@ static void verificar_recuperacao_tipos_declarados(void) {
     ResultadoLexico lexico;
     ResultadoSintatico sintatico;
     size_t i, inicio = (size_t)(strstr(fonte, "void ok") - fonte);
-    const NoSintatico *funcao;
+    const NoSintatico *funcao, *deslocamento;
     VERIFICAR(analisar_lexico((const unsigned char *)fonte, strlen(fonte), &lexico));
     VERIFICAR(analisar_sintatico((const unsigned char *)fonte, strlen(fonte), &lexico, &sintatico));
     VERIFICAR(!sintatico.valido && sintatico.raiz->recuperado);
@@ -274,10 +296,140 @@ static void verificar_recuperacao_tipos_declarados(void) {
         VERIFICAR(sintatico.raiz->filhos[i]->tipo == NO_TYPEDEF);
         VERIFICAR(sintatico.raiz->filhos[i]->recuperado);
     }
+    VERIFICAR(strcmp(sintatico.erros[0].esperado, "nome") == 0);
+    VERIFICAR(strcmp(sintatico.erros[1].mensagem, "Grupo de tipos vazio") == 0);
     funcao = procurar_faixa(sintatico.raiz, NO_FUNCAO, inicio, strlen(fonte));
     VERIFICAR(funcao && funcao->linha == 3 && !funcao->recuperado);
+    inicio = (size_t)(strstr(fonte, "a >>> b") - fonte);
+    deslocamento = procurar_faixa(funcao, NO_OPERACAO, inicio, inicio + 7);
+    VERIFICAR(deslocamento && deslocamento->operador_fim - deslocamento->operador_inicio == 3);
     liberar_resultado_sintatico(&sintatico);
     liberar_resultado_lexico(&lexico);
+}
+
+static void verificar_lacunas_matriz_tipos(void) {
+    const char *fonte =
+        "typedef int G(int x);\n"
+        "typedef pkg.Result<List<Box<T>>>? Legacy<T>(T x);\n"
+        "typedef Empty = ();\n"
+        "typedef Named = ({int x, String name});\n"
+        "typedef Nested = void Function({int Function() nested});\n"
+        "Map<String, List<Box<int>>> cache;\n"
+        "final List<T> Function()? handler = other;\n"
+        "pkg.T get item => x;\n"
+        "set item(T x) {}\n"
+        "external void f<T extends num>(T x);\n"
+        "void g() { Map<String, List<Box<int>>> local; var y = a >> b; var z = a >>> c; }";
+    ResultadoLexico lexico;
+    ResultadoSintatico sintatico;
+    const NoSintatico *antigo, *hibrido, *vazio, *nomeado, *aninhado;
+    const NoSintatico *variavel, *handler, *getter, *setter, *externa, *corpo;
+    const NoSintatico *tipo_cache, *tipo_local, *op_shift, *op_ushift;
+    size_t inicio;
+    VERIFICAR(analisar_lexico((const unsigned char *)fonte, strlen(fonte), &lexico));
+    VERIFICAR(analisar_sintatico((const unsigned char *)fonte, strlen(fonte), &lexico, &sintatico));
+    VERIFICAR(sintatico.valido && sintatico.raiz->quantidade_filhos == 11);
+
+    antigo = sintatico.raiz->filhos[0];
+    VERIFICAR(antigo->tipo == NO_TYPEDEF && antigo->quantidade_filhos == 3);
+    VERIFICAR(texto_no(antigo->filhos[0], fonte, "int"));
+    VERIFICAR(texto_no(antigo->filhos[1], fonte, "G"));
+    VERIFICAR(texto_no(antigo->filhos[2], fonte, "(int x)"));
+
+    hibrido = sintatico.raiz->filhos[1];
+    VERIFICAR(hibrido->tipo == NO_TYPEDEF && hibrido->quantidade_filhos == 4);
+    VERIFICAR(texto_no(hibrido->filhos[0], fonte, "pkg.Result<List<Box<T>>>?"));
+    VERIFICAR(texto_no(hibrido->filhos[1], fonte, "Legacy"));
+    VERIFICAR(texto_no(hibrido->filhos[2], fonte, "<T>"));
+    VERIFICAR(texto_no(hibrido->filhos[3], fonte, "(T x)"));
+    inicio = (size_t)(strstr(fonte, "List<Box<T>>") - fonte);
+    VERIFICAR(procurar_faixa(hibrido, NO_TIPO, inicio, inicio + strlen("List<Box<T>>")));
+
+    vazio = sintatico.raiz->filhos[2];
+    VERIFICAR(vazio->tipo == NO_TYPEDEF && texto_no(vazio->filhos[1], fonte, "()"));
+    VERIFICAR(vazio->filhos[1]->tipo == NO_TIPO && vazio->filhos[1]->quantidade_filhos == 0);
+
+    nomeado = sintatico.raiz->filhos[3];
+    VERIFICAR(nomeado->tipo == NO_TYPEDEF);
+    VERIFICAR(texto_no(nomeado->filhos[1], fonte, "({int x, String name})"));
+    VERIFICAR(nomeado->filhos[1]->quantidade_filhos == 1);
+    VERIFICAR(nomeado->filhos[1]->filhos[0]->tipo == NO_PARAMETRO);
+
+    aninhado = sintatico.raiz->filhos[4];
+    VERIFICAR(aninhado->tipo == NO_TYPEDEF);
+    VERIFICAR(texto_no(aninhado->filhos[1], fonte, "void Function({int Function() nested})"));
+    inicio = (size_t)(strstr(fonte, "int Function()") - fonte);
+    VERIFICAR(procurar_faixa(aninhado, NO_TIPO, inicio, inicio + strlen("int Function()")));
+
+    variavel = sintatico.raiz->filhos[5];
+    VERIFICAR(variavel->tipo == NO_VARIAVEL && variavel->quantidade_filhos == 2);
+    tipo_cache = variavel->filhos[0];
+    VERIFICAR(texto_no(tipo_cache, fonte, "Map<String, List<Box<int>>>"));
+    inicio = tipo_cache->inicio + (size_t)(strstr(fonte + tipo_cache->inicio, "List<Box<int>>") -
+                                          (fonte + tipo_cache->inicio));
+    VERIFICAR(procurar_faixa(tipo_cache, NO_TIPO, inicio, inicio + strlen("List<Box<int>>")));
+    VERIFICAR(!contem_tipo(tipo_cache, NO_OPERACAO));
+
+    handler = sintatico.raiz->filhos[6];
+    VERIFICAR(handler->tipo == NO_VARIAVEL);
+    VERIFICAR(texto_no(handler->filhos[0], fonte, "List<T> Function()?"));
+
+    getter = sintatico.raiz->filhos[7];
+    VERIFICAR(getter->tipo == NO_FUNCAO && getter->quantidade_filhos == 3);
+    VERIFICAR(texto_no(getter->filhos[0], fonte, "pkg.T"));
+    VERIFICAR(texto_no(getter->filhos[1], fonte, "item"));
+    VERIFICAR(texto_no(getter->filhos[2], fonte, "x"));
+    VERIFICAR(getter->filhos[2]->tipo == NO_NOME && getter->filhos[2]->linha == 8);
+
+    setter = sintatico.raiz->filhos[8];
+    VERIFICAR(setter->tipo == NO_FUNCAO && setter->quantidade_filhos == 3);
+    VERIFICAR(texto_no(setter->filhos[0], fonte, "item"));
+    VERIFICAR(texto_no(setter->filhos[1], fonte, "(T x)"));
+    VERIFICAR(texto_no(setter->filhos[1]->filhos[0]->filhos[0], fonte, "T"));
+    VERIFICAR(texto_no(setter->filhos[2], fonte, "{}"));
+    VERIFICAR(setter->filhos[2]->tipo == NO_BLOCO && setter->filhos[2]->linha == 9);
+
+    externa = sintatico.raiz->filhos[9];
+    VERIFICAR(externa->tipo == NO_FUNCAO && externa->quantidade_filhos == 4);
+    VERIFICAR(texto_no(externa->filhos[0], fonte, "void"));
+    VERIFICAR(texto_no(externa->filhos[1], fonte, "f"));
+    VERIFICAR(texto_no(externa->filhos[2], fonte, "<T extends num>"));
+    VERIFICAR(texto_no(externa->filhos[3], fonte, "(T x)"));
+
+    corpo = sintatico.raiz->filhos[10];
+    VERIFICAR(corpo->tipo == NO_FUNCAO);
+    inicio = (size_t)(strstr(fonte, "Map<String, List<Box<int>>> local") - fonte);
+    tipo_local = procurar_faixa(corpo, NO_TIPO, inicio, inicio + strlen("Map<String, List<Box<int>>>"));
+    VERIFICAR(tipo_local && !contem_tipo(tipo_local, NO_OPERACAO));
+    inicio = (size_t)(strstr(fonte, "a >> b") - fonte);
+    op_shift = procurar_faixa(corpo, NO_OPERACAO, inicio, inicio + 6);
+    VERIFICAR(op_shift && op_shift->operador_fim - op_shift->operador_inicio == 2);
+    inicio = (size_t)(strstr(fonte, "a >>> c") - fonte);
+    op_ushift = procurar_faixa(corpo, NO_OPERACAO, inicio, inicio + 7);
+    VERIFICAR(op_ushift && op_ushift->operador_fim - op_ushift->operador_inicio == 3);
+
+    liberar_resultado_sintatico(&sintatico);
+    liberar_resultado_lexico(&lexico);
+
+    {
+        const char *malformados =
+            "typedef Missing;\n"
+            "typedef J = void Function(int, [String], {int x});\n"
+            "void ok() {}";
+        size_t inicio_ok = (size_t)(strstr(malformados, "void ok") - malformados);
+        VERIFICAR(analisar_lexico((const unsigned char *)malformados, strlen(malformados), &lexico));
+        VERIFICAR(analisar_sintatico((const unsigned char *)malformados, strlen(malformados),
+                                    &lexico, &sintatico));
+        VERIFICAR(!sintatico.valido && sintatico.raiz->recuperado);
+        VERIFICAR(sintatico.quantidade_erros > 0);
+        VERIFICAR(sintatico.erros[0].linha == 1);
+        VERIFICAR(sintatico.raiz->filhos[0]->tipo == NO_TYPEDEF);
+        VERIFICAR(sintatico.raiz->filhos[0]->recuperado);
+        VERIFICAR(procurar_faixa(sintatico.raiz, NO_FUNCAO, inicio_ok, strlen(malformados)));
+        liberar_resultado_sintatico(&sintatico);
+        liberar_resultado_lexico(&lexico);
+    }
+
 }
 
 static void verificar_expressao(const char *fonte, const char *trecho,
@@ -513,10 +665,19 @@ static void verificar_genericos_e_deslocamento(void) {
     const char *expressoes[] = {"a >> b", "a >>> b"};
     ResultadoLexico lexico;
     ResultadoSintatico sintatico;
-    size_t i;
+    size_t i, inicio_tipo;
+    const NoSintatico *tipo_mapa, *tipo_lista;
     VERIFICAR(analisar_lexico((const unsigned char *)fonte, strlen(fonte), &lexico));
     VERIFICAR(analisar_sintatico((const unsigned char *)fonte, strlen(fonte), &lexico, &sintatico));
     VERIFICAR(sintatico.valido);
+    inicio_tipo = (size_t)(strstr(fonte, "Map<String, List<Box<int>>>") - fonte);
+    tipo_mapa = procurar_faixa(sintatico.raiz, NO_TIPO, inicio_tipo,
+                               inicio_tipo + strlen("Map<String, List<Box<int>>>"));
+    VERIFICAR(tipo_mapa && !contem_tipo(tipo_mapa, NO_OPERACAO));
+    inicio_tipo = (size_t)(strstr(fonte, "List<Box<int>>") - fonte);
+    tipo_lista = procurar_faixa(tipo_mapa, NO_TIPO, inicio_tipo,
+                                inicio_tipo + strlen("List<Box<int>>"));
+    VERIFICAR(tipo_lista && texto_no(tipo_lista, fonte, "List<Box<int>>"));
     for (i = 0; i < sizeof(expressoes) / sizeof(expressoes[0]); ++i) {
         size_t inicio = (size_t)(strstr(fonte, expressoes[i]) - fonte);
         const NoSintatico *operacao = procurar_faixa(sintatico.raiz, NO_OPERACAO, inicio,
@@ -2501,6 +2662,10 @@ int main(int argc, char **argv) {
     verificar_familia("void f() { var x = const (a,); var y = const (name: a); }", 1, NO_REGISTRO);
     verificar_faixas_tipos_declarados();
     verificar_recuperacao_tipos_declarados();
+    verificar_lacunas_matriz_tipos();
+    verificar_familia("typedef B = Outer<Middle<Inner>>;", 1, NO_TYPEDEF);
+    verificar_familia("typedef B = A<B<C<D>>>;", 1, NO_TYPEDEF);
+    verificar_familia("typedef B = Outer<Middle<Inner>>>; void ok() {}", 0, NO_FUNCAO);
     verificar_familia("typedef pkg.Result<List<Box<T>>>? Legacy<T>(T x);", 1, NO_TYPEDEF);
     verificar_familia("typedef int Function(String x);", 1, NO_TYPEDEF);
     verificar_familia("int Function(String x) => x;", 1, NO_FUNCAO);

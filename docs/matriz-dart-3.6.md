@@ -26,7 +26,7 @@ indica a cobertura correspondente na API pública em
 | `mixinDeclaration`, `enumType`, `enumEntry`. Cláusulas `on` e `implements`, entrada simples ou com construtor nomeado e separador antes de membros | `misturas_enum` | `verificar_membros_estruturados` e testes de enum em `main` |
 | `constructorSignature`, `redirection`, `redirectingFactoryConstructorSignature`. Redirecionamentos generativo e de fábrica, rejeição de inicializador junto ao redirecionamento | `construtores` | `verificar_membros_estruturados` e testes de construtores em `main` |
 | `getterSignature`, `setterSignature`, `operatorSignature`, `operator`. Acessores, indexação e rejeição de sobrecarga de incremento | `membros` | `verificar_membros_estruturados` e testes de operadores em `main` |
-| `typeAlias`, `recordType`, `functionType`, `namedParameterType`. Tipos de registro com campo nomeado e função genérica com parâmetro obrigatório nomeado | `tipos` | Testes de tipos de registro, função e aliases em `main` |
+| `typeAlias`, `recordType`, `functionType`, `namedParameterType`. Tipos de registro com campo nomeado e função genérica com parâmetro obrigatório nomeado | `tipos` | [Matriz de tipos](matriz-tipos.md) |
 | `normalFormalParameter`, `defaultFormalParameter`, `defaultNamedParameter`. Metadados, parâmetro posicional opcional com valor padrão e parâmetro nomeado obrigatório | `parametros` | Testes de parâmetros em `main` |
 | `functionFormalParameter`, `fieldFormalParameter`, `superFormalParameter`. Assinaturas genéricas anuláveis, forma de campo com `var` e rejeição de `final` em `super` | `formais_de_funcao` | Caso correspondente em `main` |
 | `initializers`, `initializerListEntry`, `fieldInitializer`, `assertion`. Chamada a `super.new`, atribuição a campo e asserção com vírgula final | `inicializadores` | Caso correspondente em `main` |
@@ -59,8 +59,8 @@ indica a cobertura correspondente na API pública em
 | `declaration`. Campos `abstract` e `static`, inclusive `late` e `external static`, sem inicializador indevido | `campos_abstratos_estaticos` | `verificar_campo_abstrato_recuperado` e `verificar_coberturas_restantes` |
 | `importSpecification`, `combinator`. Importação diferida com `show`/`hide` e exportação; `deferred` sem `as` é erro | `import_deferred` | `verificar_import_deferred` |
 | `partDeclaration`, `importOrExport`, `partDirective`. Parte com exportação e nova diretiva `part` após o cabeçalho | `parte_com_importacao` | `verificar_coberturas_restantes` |
-| `typeAlias`, `functionTypeAlias`, `functionPrefix`. Forma antiga de `typedef` com ou sem tipo de retorno | `typedef_antigo` | `verificar_coberturas_restantes` |
-| `functionType`, `parameterTypeList`, `optionalParameterTypes`, `recordType`. Grupos posicionais ou nomeados e registro vazio; ambos os grupos na mesma lista são erro | `tipo_funcao_grupos` | `verificar_coberturas_restantes` |
+| `typeAlias`, `functionTypeAlias`, `functionPrefix`. Forma antiga de `typedef` com ou sem tipo de retorno | `typedef_antigo` | [Matriz de tipos](matriz-tipos.md) |
+| `functionType`, `parameterTypeList`, `optionalParameterTypes`, `recordType`. Grupos posicionais ou nomeados e registro vazio; ambos os grupos na mesma lista são erro | `tipo_funcao_grupos` | [Matriz de tipos](matriz-tipos.md) |
 | `thisExpression`, `constructorTearoff`, `constructorInvocation`, `newExpression`. `this`, tear-off `.new` e instanciação genérica nomeada | `this_e_tearoff` | `verificar_this_e_tearoff` |
 | `nullAwareExpressionElement`, `nullAwareMapElement`, `ifElement`, `assertion`. Elemento nulo, `if` em coleção e `assert` com mensagem | `elemento_nulo_assert` | `verificar_coberturas_restantes` |
 | `awaitExpression`, `incrementOperator`, `unaryExpression`. `await` unário e incrementos prefixo/posfixo; literal após `++` é erro | `await_e_incremento` | `verificar_coberturas_restantes` |
@@ -128,8 +128,9 @@ reportado pelo lexer sem um segundo diagnóstico sintático.
 
 O [inventário de alternativas](matriz-alternativas-dart-3.6.md) associa cada
 alternativa com escolha `|` da gramática fixada a pelo menos um par
-válido/inválido da CLI acima ou da [matriz de expressões](matriz-expressoes.md),
-executado pela suíte. Quando a AST é relevante, a coluna API da matriz indica
-a verificação correspondente. O comparador opcional com o parser do SDK amplia
-o corpus de expressões, sem substituir essa rastreabilidade.
+válido/inválido da CLI acima, da [matriz de expressões](matriz-expressoes.md)
+ou da [matriz de tipos](matriz-tipos.md), executado pela suíte. Quando a AST é
+relevante, a coluna API da matriz indica a verificação correspondente. O
+comparador opcional com o parser do SDK amplia o corpus de expressões, sem
+substituir essa rastreabilidade.
 [Como executar o comparador](../tools/conformidade/README.md)

@@ -371,6 +371,16 @@ if(NOT status EQUAL 0 OR NOT saida MATCHES "Resultado: sintaxe valida")
     message(FATAL_ERROR "CLI rejeitou tipos de funcao e registro: ${saida}")
 endif()
 
+execute_process(COMMAND "${PROGRAMA}" --ast "${entrada}" RESULT_VARIABLE status OUTPUT_VARIABLE saida)
+if(NOT status EQUAL 0 OR NOT saida MATCHES "Resultado: sintaxe valida"
+   OR NOT saida MATCHES "NO_TYPEDEF \\[[0-9]+,[0-9]+\\)"
+   OR NOT saida MATCHES "NO_FUNCAO \\[[0-9]+,[0-9]+\\)"
+   OR NOT saida MATCHES "NO_TIPO \\[[0-9]+,[0-9]+\\)"
+   OR NOT saida MATCHES "NO_PARAMETRO \\[[0-9]+,[0-9]+\\)"
+   OR NOT saida MATCHES "NO_OPERACAO \\[[0-9]+,[0-9]+\\) operador=\\[[0-9]+,[0-9]+\\)")
+    message(FATAL_ERROR "CLI --ast nao mostrou tipos, parametros e deslocamento: ${saida}")
+endif()
+
 file(WRITE "${entrada}" [=[
 typedef F = int Function({required int});
 typedef R = ({});
@@ -383,6 +393,35 @@ if(NOT status EQUAL 0 OR NOT saida MATCHES "Resultado: sintaxe invalida"
    OR NOT diagnosticos MATCHES "\n2 *\\|[^\n]*Grupo de tipos vazio"
    OR diagnosticos MATCHES "\n3 *\\|")
     message(FATAL_ERROR "CLI nao recuperou tipos invalidos: ${saida}")
+endif()
+
+execute_process(COMMAND "${PROGRAMA}" --ast "${entrada}" RESULT_VARIABLE status OUTPUT_VARIABLE saida)
+string(REGEX MATCH "${padrao_diagnosticos}" diagnosticos "${saida}")
+if(NOT status EQUAL 0 OR NOT saida MATCHES "Resultado: sintaxe invalida"
+   OR NOT diagnosticos MATCHES "\n1 *\\|"
+   OR NOT diagnosticos MATCHES "\n2 *\\|"
+   OR diagnosticos MATCHES "\n3 *\\|"
+   OR NOT saida MATCHES "NO_TYPEDEF \\[[0-9]+,[0-9]+\\) recuperado"
+   OR NOT saida MATCHES "NO_FUNCAO \\[[0-9]+,[0-9]+\\)"
+   OR saida MATCHES "NO_FUNCAO \\[[0-9]+,[0-9]+\\) recuperado")
+    message(FATAL_ERROR "CLI --ast nao recuperou typedefs mantendo a funcao: ${saida}")
+endif()
+
+file(WRITE "${entrada}" [=[
+typedef int G(int x);
+Map<String, List<Box<int>>> cache;
+pkg.T get item => x;
+set item(T x) {}
+void f() { var y = a >> b; var z = a >>> c; }
+]=])
+execute_process(COMMAND "${PROGRAMA}" --ast "${entrada}" RESULT_VARIABLE status OUTPUT_VARIABLE saida)
+if(NOT status EQUAL 0 OR NOT saida MATCHES "Resultado: sintaxe valida"
+   OR NOT saida MATCHES "NO_TYPEDEF \\[[0-9]+,[0-9]+\\)"
+   OR NOT saida MATCHES "NO_VARIAVEL \\[[0-9]+,[0-9]+\\)"
+   OR NOT saida MATCHES "NO_FUNCAO \\[[0-9]+,[0-9]+\\)"
+   OR NOT saida MATCHES "NO_TIPO \\[[0-9]+,[0-9]+\\)"
+   OR NOT saida MATCHES "NO_OPERACAO \\[[0-9]+,[0-9]+\\) operador=\\[[0-9]+,[0-9]+\\)")
+    message(FATAL_ERROR "CLI --ast nao mostrou assinaturas, variaveis tipadas e deslocamento: ${saida}")
 endif()
 
 set(operadores "*" "/" "~/" "%" "+" "-" "<<" ">>" ">>>"
