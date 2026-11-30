@@ -157,7 +157,8 @@ static int escopo_contem(const Analise *a, const Escopo *escopo,
     return 0;
 }
 
-static int resolver_nome(const Analise *a, size_t inicio, size_t tamanho) {
+static const EntradaSimbolo *buscar_nome(const Analise *a, size_t inicio,
+                                        size_t tamanho) {
     size_t nivel, i;
     for (nivel = a->profundidade; nivel > 0; --nivel) {
         const Escopo *escopo = &a->pilha[nivel - 1];
@@ -165,7 +166,7 @@ static int resolver_nome(const Analise *a, size_t inicio, size_t tamanho) {
             const EntradaSimbolo *e =
                 &a->resultado->simbolos[escopo->indices[i]];
             if (e->nome && nomes_iguais(a, inicio, tamanho, e->nome))
-                return 1;
+                return e;
         }
     }
     /* Ambiente Embutido: entradas semeadas no inicio da tabela. */
@@ -173,9 +174,29 @@ static int resolver_nome(const Analise *a, size_t inicio, size_t tamanho) {
         const EntradaSimbolo *e = &a->resultado->simbolos[i];
         if (!e->categoria || strcmp(e->categoria, "embutido") != 0) continue;
         if (e->nome && nomes_iguais(a, inicio, tamanho, e->nome))
-            return 1;
+            return e;
     }
-    return 0;
+    return NULL;
+}
+
+static int resolver_nome(const Analise *a, size_t inicio, size_t tamanho) {
+    return buscar_nome(a, inicio, tamanho) != NULL;
+}
+
+static int categoria_eh_tipo(const EntradaSimbolo *e) {
+    if (!e || !e->categoria) return 0;
+    if (strcmp(e->categoria, "embutido") == 0)
+        return !e->nome || strcmp(e->nome, "print") != 0;
+    return strcmp(e->categoria, "classe") == 0 ||
+           strcmp(e->categoria, "mixin") == 0 ||
+           strcmp(e->categoria, "enum") == 0 ||
+           strcmp(e->categoria, "typedef") == 0 ||
+           strcmp(e->categoria, "parametro_tipo") == 0;
+}
+
+static int resolver_nome_tipo(const Analise *a, size_t inicio, size_t tamanho) {
+    const EntradaSimbolo *e = buscar_nome(a, inicio, tamanho);
+    return categoria_eh_tipo(e);
 }
 
 static char *duplicar_faixa(const Analise *a, size_t inicio, size_t tamanho) {
@@ -186,7 +207,26 @@ static char *duplicar_faixa(const Analise *a, size_t inicio, size_t tamanho) {
     return nome;
 }
 
-static int declarar(Analise *a, const NoSintatico *nome, const char *categoria) {
+static int definir_tipo_simbolo(Analise *a, size_t indice, const char *tipo) {
+    EntradaSimbolo *e;
+    char *copia;
+    if (a->falhou_memoria || indice >= a->resultado->quantidade_simbolos)
+        return 0;
+    if (!tipo) return 1;
+    copia = malloc(strlen(tipo) + 1);
+    if (!copia) {
+        a->falhou_memoria = 1;
+        return 0;
+    }
+    memcpy(copia, tipo, strlen(tipo) + 1);
+    e = &a->resultado->simbolos[indice];
+    free(e->tipo);
+    e->tipo = copia;
+    return 1;
+}
+
+static int declarar(Analise *a, const NoSintatico *nome, const char *categoria,
+                    const char *tipo) {
     Escopo *escopo;
     size_t *indices;
     size_t indice;
@@ -205,7 +245,7 @@ static int declarar(Analise *a, const NoSintatico *nome, const char *categoria) 
         a->falhou_memoria = 1;
         return 0;
     }
-    if (!acrescentar_simbolo(a->resultado, texto, categoria, NULL,
+    if (!acrescentar_simbolo(a->resultado, texto, categoria, tipo,
                              nome->linha, nome->inicio, tamanho)) {
         free(texto);
         a->falhou_memoria = 1;
@@ -225,6 +265,73 @@ static int declarar(Analise *a, const NoSintatico *nome, const char *categoria) 
     }
     escopo->indices[escopo->quantidade++] = indice;
     return 1;
+}
+
+static void resolver_tipo(Analise *a, const NoSintatico *no);
+
+static void reportar_tipo_nao_resolvido(Analise *a, const NoSintatico *nome) {
+    size_t tamanho = nome->fim - nome->inicio;
+    acrescentar_erro(a, nome->linha, nome->inicio, tamanho,
+                     "tipo_nao_resolvido", "Tipo nao resolvido");
+}
+
+static int no_lista_args_tipo(const Analise *a, const NoSintatico *no) {
+    return no && no->tipo == NO_TIPO && no->fim > no->inicio &&
+           a->entrada[no->inicio] == '<';
+}
+
+static int no_tipo_registro(const Analise *a, const NoSintatico *no) {
+    return no && no->tipo == NO_TIPO && no->fim > no->inicio &&
+           a->entrada[no->inicio] == '(';
+}
+
+static void resolver_tipo(Analise *a, const NoSintatico *no) {
+    size_t i;
+    if (!no || a->falhou_memoria) return;
+    if (no->tipo == NO_TIPO) {
+        if (no_lista_args_tipo(a, no) || no_tipo_registro(a, no)) {
+            for (i = 0; i < no->quantidade_filhos; ++i)
+                resolver_tipo(a, no->filhos[i]);
+            return;
+        }
+        for (i = 0; i < no->quantidade_filhos; ++i) {
+            const NoSintatico *filho = no->filhos[i];
+            if (filho->tipo == NO_NOME) {
+                size_t tamanho = filho->fim - filho->inicio;
+                if (!resolver_nome_tipo(a, filho->inicio, tamanho))
+                    reportar_tipo_nao_resolvido(a, filho);
+            } else {
+                resolver_tipo(a, filho);
+            }
+        }
+        return;
+    }
+    if (no->tipo == NO_PARAMETRO) {
+        for (i = 0; i < no->quantidade_filhos; ++i) {
+            const NoSintatico *filho = no->filhos[i];
+            if (filho->tipo == NO_NOME) continue;
+            resolver_tipo(a, filho);
+        }
+        return;
+    }
+    if (no->tipo == NO_ANOTACAO) return;
+    for (i = 0; i < no->quantidade_filhos; ++i)
+        resolver_tipo(a, no->filhos[i]);
+}
+
+static char *texto_tipo_anotado(Analise *a, const NoSintatico *tipo) {
+    if (!tipo || tipo->fim <= tipo->inicio) return NULL;
+    return duplicar_faixa(a, tipo->inicio, tipo->fim - tipo->inicio);
+}
+
+static char *resolver_e_texto_tipo(Analise *a, const NoSintatico *tipo) {
+    char *texto;
+    if (!tipo) return NULL;
+    resolver_tipo(a, tipo);
+    if (a->falhou_memoria) return NULL;
+    texto = texto_tipo_anotado(a, tipo);
+    if (!texto) a->falhou_memoria = 1;
+    return texto;
 }
 
 static int eh_espaco(unsigned char c) {
@@ -309,9 +416,12 @@ static void percorrer_uso(Analise *a, const NoSintatico *no) {
             percorrer_uso(a, no->filhos[i]);
         return;
     }
-    if (no->tipo == NO_TIPO || no->tipo == NO_ANOTACAO ||
-        no->tipo == NO_DIRETIVA) {
-        /* Resolucao de tipos anotados e imports ficam para tickets seguintes. */
+    if (no->tipo == NO_TIPO) {
+        resolver_tipo(a, no);
+        return;
+    }
+    if (no->tipo == NO_ANOTACAO || no->tipo == NO_DIRETIVA) {
+        /* Imports e metadados ficam para tickets seguintes. */
         return;
     }
     for (i = 0; i < no->quantidade_filhos; ++i)
@@ -320,10 +430,18 @@ static void percorrer_uso(Analise *a, const NoSintatico *no) {
 
 static void declarar_parametros_tipo(Analise *a, const NoSintatico *lista) {
     size_t i;
+    const NoSintatico *anterior = NULL;
     if (!lista || lista->tipo != NO_TIPO) return;
     for (i = 0; i < lista->quantidade_filhos; ++i) {
         const NoSintatico *item = lista->filhos[i];
         const NoSintatico *nome = NULL;
+        if (item->tipo == NO_ANOTACAO) continue;
+        if (anterior && item->tipo == NO_TIPO &&
+            faixa_tem_palavra(a, anterior->fim, item->inicio, "extends")) {
+            resolver_tipo(a, item);
+            anterior = item;
+            continue;
+        }
         if (item->tipo == NO_TIPO) {
             nome = nome_declarado(item);
             if (!nome && item->quantidade_filhos &&
@@ -333,12 +451,23 @@ static void declarar_parametros_tipo(Analise *a, const NoSintatico *lista) {
         } else if (item->tipo == NO_NOME) {
             nome = item;
         }
-        if (nome) declarar(a, nome, "parametro_tipo");
+        if (nome) declarar(a, nome, "parametro_tipo", NULL);
+        if (item->tipo == NO_TIPO || item->tipo == NO_NOME) anterior = item;
     }
+}
+
+static const NoSintatico *tipo_anotacao_em(const NoSintatico *no) {
+    size_t i;
+    for (i = 0; i < no->quantidade_filhos; ++i) {
+        if (no->filhos[i]->tipo == NO_TIPO) return no->filhos[i];
+    }
+    return NULL;
 }
 
 static void declarar_parametro(Analise *a, const NoSintatico *param) {
     size_t i;
+    const NoSintatico *tipo = NULL;
+    char *texto_tipo = NULL;
     if (!param) return;
     if (param->quantidade_filhos && param->filhos[0]->tipo == NO_PARAMETRO &&
         param->inicio < param->filhos[0]->inicio) {
@@ -347,15 +476,26 @@ static void declarar_parametro(Analise *a, const NoSintatico *param) {
             declarar_parametro(a, param->filhos[i]);
         return;
     }
+    tipo = tipo_anotacao_em(param);
+    if (tipo) {
+        texto_tipo = resolver_e_texto_tipo(a, tipo);
+        if (a->falhou_memoria) {
+            free(texto_tipo);
+            return;
+        }
+    }
     for (i = 0; i < param->quantidade_filhos; ++i) {
         const NoSintatico *filho = param->filhos[i];
         if (filho->tipo == NO_NOME) {
-            declarar(a, filho, "parametro");
+            declarar(a, filho, "parametro",
+                     texto_tipo ? texto_tipo : "dynamic");
+            free(texto_tipo);
             return;
         }
         if (filho->tipo == NO_PARAMETRO)
             declarar_parametro(a, filho);
     }
+    free(texto_tipo);
 }
 
 static void declarar_lista_parametros(Analise *a, const NoSintatico *lista) {
@@ -388,15 +528,26 @@ static void percorrer_corpo_apos_assinatura(Analise *a, const NoSintatico *no,
 
 static void percorrer_funcao_ou_membro(Analise *a, const NoSintatico *no) {
     const NoSintatico *nome = nome_declarado(no);
+    const NoSintatico *tipo_retorno = NULL;
     const NoSintatico *tipo_params = NULL;
     const NoSintatico *params = NULL;
     const char *categoria;
     size_t i;
+    size_t indice_funcao = (size_t)-1;
     int apos_nome = 0;
 
+    for (i = 0; i < no->quantidade_filhos; ++i) {
+        const NoSintatico *filho = no->filhos[i];
+        if (filho == nome) break;
+        if (filho->tipo == NO_TIPO) tipo_retorno = filho;
+    }
+
     if (nome) {
+        size_t antes = a->resultado->quantidade_simbolos;
         categoria = categoria_rotulo_funcao(a, no, nome);
-        declarar(a, nome, categoria);
+        declarar(a, nome, categoria, NULL);
+        if (a->resultado->quantidade_simbolos > antes)
+            indice_funcao = a->resultado->quantidade_simbolos - 1;
     }
 
     for (i = 0; i < no->quantidade_filhos; ++i) {
@@ -418,6 +569,15 @@ static void percorrer_funcao_ou_membro(Analise *a, const NoSintatico *no) {
 
     if (!empilhar(a)) return;
     if (tipo_params) declarar_parametros_tipo(a, tipo_params);
+    if (tipo_retorno && indice_funcao != (size_t)-1) {
+        char *texto = resolver_e_texto_tipo(a, tipo_retorno);
+        if (texto) {
+            definir_tipo_simbolo(a, indice_funcao, texto);
+            free(texto);
+        }
+    } else if (!tipo_retorno && indice_funcao != (size_t)-1) {
+        definir_tipo_simbolo(a, indice_funcao, "dynamic");
+    }
     if (params) {
         if (!empilhar(a)) {
             desempilhar(a);
@@ -447,21 +607,31 @@ static void percorrer_funcao_ou_membro(Analise *a, const NoSintatico *no) {
 static void percorrer_variavel(Analise *a, const NoSintatico *no,
                                const char *categoria) {
     size_t i;
+    const NoSintatico *tipo = NULL;
+    char *texto_tipo = NULL;
     int viu_tipo = 0;
     for (i = 0; i < no->quantidade_filhos; ++i) {
         const NoSintatico *filho = no->filhos[i];
         if (filho->tipo == NO_ANOTACAO) continue;
         if (!viu_tipo && filho->tipo == NO_TIPO) {
+            tipo = filho;
             viu_tipo = 1;
+            texto_tipo = resolver_e_texto_tipo(a, tipo);
+            if (a->falhou_memoria) {
+                free(texto_tipo);
+                return;
+            }
             continue;
         }
         if (filho->tipo == NO_NOME) {
-            declarar(a, filho, categoria);
+            declarar(a, filho, categoria,
+                     texto_tipo ? texto_tipo : "dynamic");
             continue;
         }
         if (filho->tipo == NO_PADRAO) continue;
         percorrer_uso(a, filho);
     }
+    free(texto_tipo);
 }
 
 static const char *categoria_tipo(TipoNoSintatico tipo) {
@@ -483,7 +653,7 @@ static void percorrer_declaracao_tipo(Analise *a, const NoSintatico *no) {
     size_t i;
     int apos_nome = 0;
 
-    if (nome && categoria) declarar(a, nome, categoria);
+    if (nome && categoria) declarar(a, nome, categoria, NULL);
     if (!empilhar(a)) return;
 
     for (i = 0; i < no->quantidade_filhos; ++i) {
@@ -500,12 +670,14 @@ static void percorrer_declaracao_tipo(Analise *a, const NoSintatico *no) {
                 filho->filhos[0]->tipo == NO_TIPO &&
                 filho->inicio + 1 == filho->filhos[0]->inicio) {
                 declarar_parametros_tipo(a, filho);
+            } else {
+                resolver_tipo(a, filho);
             }
             continue;
         }
         if (filho->tipo == NO_ENTRADA_ENUM) {
             const NoSintatico *entrada = nome_declarado(filho);
-            if (entrada) declarar(a, entrada, "membro");
+            if (entrada) declarar(a, entrada, "membro", NULL);
             continue;
         }
         if (filho->tipo == NO_FUNCAO || filho->tipo == NO_MEMBRO ||

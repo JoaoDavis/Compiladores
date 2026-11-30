@@ -26,6 +26,27 @@ static int contem_simbolo(const ResultadoSemantico *r, const char *nome,
     return 0;
 }
 
+static const EntradaSimbolo *buscar_simbolo(const ResultadoSemantico *r,
+                                           const char *nome,
+                                           const char *categoria) {
+    size_t i;
+    for (i = 0; i < r->quantidade_simbolos; ++i) {
+        const EntradaSimbolo *e = &r->simbolos[i];
+        if (e->nome && e->categoria &&
+            strcmp(e->nome, nome) == 0 &&
+            strcmp(e->categoria, categoria) == 0)
+            return e;
+    }
+    return NULL;
+}
+
+static int simbolo_tem_tipo(const ResultadoSemantico *r, const char *nome,
+                            const char *categoria, const char *tipo) {
+    const EntradaSimbolo *e = buscar_simbolo(r, nome, categoria);
+    if (!e || !e->tipo || !tipo) return 0;
+    return strcmp(e->tipo, tipo) == 0;
+}
+
 static int contem_erro(const ResultadoSemantico *r, const char *codigo) {
     size_t i;
     for (i = 0; i < r->quantidade_erros; ++i) {
@@ -193,7 +214,7 @@ static void verificar_parametro_tipo(void) {
     ResultadoSemantico semantico;
     analisar_fonte(fonte, &lexico, &sintatico, &semantico);
     VERIFICAR(contem_simbolo(&semantico, "T", "parametro_tipo"));
-    VERIFICAR(contem_simbolo(&semantico, "a", "parametro"));
+    VERIFICAR(simbolo_tem_tipo(&semantico, "a", "parametro", "T"));
     liberar_resultado_semantico(&semantico);
     liberar_resultado_sintatico(&sintatico);
     liberar_resultado_lexico(&lexico);
@@ -206,8 +227,120 @@ static void verificar_membro_de_classe(void) {
     ResultadoSemantico semantico;
     analisar_fonte(fonte, &lexico, &sintatico, &semantico);
     VERIFICAR(contem_simbolo(&semantico, "C", "classe"));
-    VERIFICAR(contem_simbolo(&semantico, "x", "membro"));
-    VERIFICAR(contem_simbolo(&semantico, "m", "membro"));
+    VERIFICAR(simbolo_tem_tipo(&semantico, "x", "membro", "int"));
+    VERIFICAR(simbolo_tem_tipo(&semantico, "m", "membro", "void"));
+    liberar_resultado_semantico(&semantico);
+    liberar_resultado_sintatico(&sintatico);
+    liberar_resultado_lexico(&lexico);
+}
+
+static void verificar_tipo_embutido_anotado(void) {
+    const char *fonte = "void main() { int x = 1; }";
+    ResultadoLexico lexico;
+    ResultadoSintatico sintatico;
+    ResultadoSemantico semantico;
+    analisar_fonte(fonte, &lexico, &sintatico, &semantico);
+    VERIFICAR(semantico.valido);
+    VERIFICAR(simbolo_tem_tipo(&semantico, "x", "variavel", "int"));
+    VERIFICAR(simbolo_tem_tipo(&semantico, "main", "funcao", "void"));
+    liberar_resultado_semantico(&semantico);
+    liberar_resultado_sintatico(&sintatico);
+    liberar_resultado_lexico(&lexico);
+}
+
+static void verificar_tipo_nao_resolvido(void) {
+    const char *fonte = "void main() { Foo x; }";
+    ResultadoLexico lexico;
+    ResultadoSintatico sintatico;
+    ResultadoSemantico semantico;
+    analisar_fonte(fonte, &lexico, &sintatico, &semantico);
+    VERIFICAR(!semantico.valido);
+    VERIFICAR(contem_erro(&semantico, "tipo_nao_resolvido"));
+    VERIFICAR(!contem_erro(&semantico, "nao_declarado"));
+    liberar_resultado_semantico(&semantico);
+    liberar_resultado_sintatico(&sintatico);
+    liberar_resultado_lexico(&lexico);
+}
+
+static void verificar_identidade_anulavel_e_genericos(void) {
+    const char *fonte =
+        "void main() { int a; int? b; List<int> c; List<String> d; List e; }";
+    ResultadoLexico lexico;
+    ResultadoSintatico sintatico;
+    ResultadoSemantico semantico;
+    const EntradaSimbolo *a, *b, *c, *d, *e;
+    analisar_fonte(fonte, &lexico, &sintatico, &semantico);
+    VERIFICAR(semantico.valido);
+    a = buscar_simbolo(&semantico, "a", "variavel");
+    b = buscar_simbolo(&semantico, "b", "variavel");
+    c = buscar_simbolo(&semantico, "c", "variavel");
+    d = buscar_simbolo(&semantico, "d", "variavel");
+    e = buscar_simbolo(&semantico, "e", "variavel");
+    VERIFICAR(a && a->tipo && strcmp(a->tipo, "int") == 0);
+    VERIFICAR(b && b->tipo && strcmp(b->tipo, "int?") == 0);
+    VERIFICAR(c && c->tipo && strcmp(c->tipo, "List<int>") == 0);
+    VERIFICAR(d && d->tipo && strcmp(d->tipo, "List<String>") == 0);
+    VERIFICAR(e && e->tipo && strcmp(e->tipo, "List") == 0);
+    VERIFICAR(strcmp(a->tipo, b->tipo) != 0);
+    VERIFICAR(strcmp(c->tipo, d->tipo) != 0);
+    VERIFICAR(strcmp(c->tipo, e->tipo) != 0);
+    VERIFICAR(strcmp(d->tipo, e->tipo) != 0);
+    liberar_resultado_semantico(&semantico);
+    liberar_resultado_sintatico(&sintatico);
+    liberar_resultado_lexico(&lexico);
+}
+
+static void verificar_tipo_local_e_argumento_nao_resolvido(void) {
+    const char *fonte =
+        "class C {}\n"
+        "void main() { C ok; List<Foo> bad; }\n";
+    ResultadoLexico lexico;
+    ResultadoSintatico sintatico;
+    ResultadoSemantico semantico;
+    analisar_fonte(fonte, &lexico, &sintatico, &semantico);
+    VERIFICAR(!semantico.valido);
+    VERIFICAR(simbolo_tem_tipo(&semantico, "ok", "variavel", "C"));
+    VERIFICAR(contem_erro(&semantico, "tipo_nao_resolvido"));
+    liberar_resultado_semantico(&semantico);
+    liberar_resultado_sintatico(&sintatico);
+    liberar_resultado_lexico(&lexico);
+}
+
+static void verificar_var_sem_anotacao_eh_dynamic(void) {
+    const char *fonte = "void main() { var x = 1; }";
+    ResultadoLexico lexico;
+    ResultadoSintatico sintatico;
+    ResultadoSemantico semantico;
+    analisar_fonte(fonte, &lexico, &sintatico, &semantico);
+    VERIFICAR(semantico.valido);
+    VERIFICAR(simbolo_tem_tipo(&semantico, "x", "variavel", "dynamic"));
+    liberar_resultado_semantico(&semantico);
+    liberar_resultado_sintatico(&sintatico);
+    liberar_resultado_lexico(&lexico);
+}
+
+static void verificar_parametro_com_tipo_anotado(void) {
+    const char *fonte = "void f(int p) {} void main() {}";
+    ResultadoLexico lexico;
+    ResultadoSintatico sintatico;
+    ResultadoSemantico semantico;
+    analisar_fonte(fonte, &lexico, &sintatico, &semantico);
+    VERIFICAR(semantico.valido);
+    VERIFICAR(simbolo_tem_tipo(&semantico, "p", "parametro", "int"));
+    liberar_resultado_semantico(&semantico);
+    liberar_resultado_sintatico(&sintatico);
+    liberar_resultado_lexico(&lexico);
+}
+
+static void verificar_limite_parametro_tipo_nao_resolvido(void) {
+    const char *fonte = "void f<T extends Foo>() {} void main() {}";
+    ResultadoLexico lexico;
+    ResultadoSintatico sintatico;
+    ResultadoSemantico semantico;
+    analisar_fonte(fonte, &lexico, &sintatico, &semantico);
+    VERIFICAR(!semantico.valido);
+    VERIFICAR(contem_erro(&semantico, "tipo_nao_resolvido"));
+    VERIFICAR(contem_simbolo(&semantico, "T", "parametro_tipo"));
     liberar_resultado_semantico(&semantico);
     liberar_resultado_sintatico(&sintatico);
     liberar_resultado_lexico(&lexico);
@@ -224,6 +357,13 @@ int main(void) {
     verificar_sombra_em_escopos_distintos();
     verificar_parametro_tipo();
     verificar_membro_de_classe();
+    verificar_tipo_embutido_anotado();
+    verificar_tipo_nao_resolvido();
+    verificar_identidade_anulavel_e_genericos();
+    verificar_tipo_local_e_argumento_nao_resolvido();
+    verificar_var_sem_anotacao_eh_dynamic();
+    verificar_parametro_com_tipo_anotado();
+    verificar_limite_parametro_tipo_nao_resolvido();
     puts("API semantica: OK");
     return 0;
 }
