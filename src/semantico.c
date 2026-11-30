@@ -358,10 +358,6 @@ static const EntradaSimbolo *buscar_nome(const Analise *a, size_t inicio,
     return NULL;
 }
 
-static int resolver_nome(const Analise *a, size_t inicio, size_t tamanho) {
-    return buscar_nome(a, inicio, tamanho) != NULL;
-}
-
 static int categoria_eh_tipo(const EntradaSimbolo *e) {
     if (!e || !e->categoria) return 0;
     if (strcmp(e->categoria, "embutido") == 0)
@@ -447,6 +443,8 @@ static int declarar(Analise *a, const NoSintatico *nome, const char *categoria,
 }
 
 static void resolver_tipo(Analise *a, const NoSintatico *no);
+static int categoria_externa(const EntradaSimbolo *e);
+static void reportar_nome_externo(Analise *a, const NoSintatico *nome);
 
 static void reportar_tipo_nao_resolvido(Analise *a, const NoSintatico *nome) {
     size_t tamanho = nome->fim - nome->inicio;
@@ -477,7 +475,11 @@ static void resolver_tipo(Analise *a, const NoSintatico *no) {
             const NoSintatico *filho = no->filhos[i];
             if (filho->tipo == NO_NOME) {
                 size_t tamanho = filho->fim - filho->inicio;
-                if (!resolver_nome_tipo(a, filho->inicio, tamanho))
+                const EntradaSimbolo *e =
+                    buscar_nome(a, filho->inicio, tamanho);
+                if (categoria_externa(e))
+                    reportar_nome_externo(a, filho);
+                else if (!resolver_nome_tipo(a, filho->inicio, tamanho))
                     reportar_tipo_nao_resolvido(a, filho);
             } else {
                 resolver_tipo(a, filho);
@@ -573,11 +575,100 @@ static void percorrer(Analise *a, const NoSintatico *no);
 static void percorrer_filhos(Analise *a, const NoSintatico *no);
 static void percorrer_uso(Analise *a, const NoSintatico *no);
 
+static int categoria_externa(const EntradaSimbolo *e) {
+    if (!e || !e->categoria) return 0;
+    return strcmp(e->categoria, "prefixo_import") == 0 ||
+           strcmp(e->categoria, "nome_importado") == 0;
+}
+
+static void reportar_nome_externo(Analise *a, const NoSintatico *nome) {
+    size_t tamanho = nome->fim - nome->inicio;
+    acrescentar_erro(a, nome->linha, nome->inicio, tamanho,
+                     "nome_externo", "Nome externo a unidade");
+}
+
 static void reportar_nao_declarado(Analise *a, const NoSintatico *nome) {
     size_t tamanho = nome->fim - nome->inicio;
-    if (resolver_nome(a, nome->inicio, tamanho)) return;
-    acrescentar_erro(a, nome->linha, nome->inicio, tamanho,
-                     "nao_declarado", "Nome nao declarado");
+    const EntradaSimbolo *e = buscar_nome(a, nome->inicio, tamanho);
+    if (!e) {
+        acrescentar_erro(a, nome->linha, nome->inicio, tamanho,
+                         "nao_declarado", "Nome nao declarado");
+        return;
+    }
+    if (categoria_externa(e)) reportar_nome_externo(a, nome);
+}
+
+static int diretiva_eh_import(const Analise *a, const NoSintatico *no) {
+    size_t i;
+    size_t fim = no->fim;
+    /* Pula anotacoes: o URI (NO_STRING) marca o fim do cabecalho da diretiva. */
+    for (i = 0; i < no->quantidade_filhos; ++i) {
+        if (no->filhos[i]->tipo == NO_STRING) {
+            fim = no->filhos[i]->inicio;
+            break;
+        }
+    }
+    return faixa_tem_palavra(a, no->inicio, fim, "import");
+}
+
+typedef enum {
+    COMBINADOR_NENHUM,
+    COMBINADOR_AS,
+    COMBINADOR_SHOW,
+    COMBINADOR_HIDE,
+    COMBINADOR_IF
+} CombinadorImport;
+
+static int palavra_em(const Analise *a, size_t pos, size_t fim, const char *p,
+                      size_t n) {
+    unsigned char antes, depois;
+    if (pos + n > fim) return 0;
+    if (memcmp(a->entrada + pos, p, n) != 0) return 0;
+    antes = pos > 0 ? a->entrada[pos - 1] : ' ';
+    depois = pos + n < fim ? a->entrada[pos + n] : ' ';
+    if ((antes >= 'a' && antes <= 'z') || (antes >= 'A' && antes <= 'Z') ||
+        (antes >= '0' && antes <= '9') || antes == '_')
+        return 0;
+    if ((depois >= 'a' && depois <= 'z') || (depois >= 'A' && depois <= 'Z') ||
+        (depois >= '0' && depois <= '9') || depois == '_')
+        return 0;
+    return 1;
+}
+
+/* Ultimo combinador as/show/hide/if na faixa (entre filhos da diretiva). */
+static CombinadorImport combinador_na_faixa(const Analise *a, size_t inicio,
+                                            size_t fim) {
+    size_t i;
+    CombinadorImport visto = COMBINADOR_NENHUM;
+    for (i = inicio; i < fim; ++i) {
+        if (palavra_em(a, i, fim, "as", 2)) visto = COMBINADOR_AS;
+        else if (palavra_em(a, i, fim, "show", 4)) visto = COMBINADOR_SHOW;
+        else if (palavra_em(a, i, fim, "hide", 4)) visto = COMBINADOR_HIDE;
+        else if (palavra_em(a, i, fim, "if", 2)) visto = COMBINADOR_IF;
+    }
+    return visto;
+}
+
+static void percorrer_diretiva_import(Analise *a, const NoSintatico *no) {
+    size_t i;
+    size_t cursor = no->inicio;
+    CombinadorImport modo = COMBINADOR_NENHUM;
+    if (!diretiva_eh_import(a, no)) return;
+    for (i = 0; i < no->quantidade_filhos; ++i) {
+        const NoSintatico *filho = no->filhos[i];
+        CombinadorImport novo = combinador_na_faixa(a, cursor, filho->inicio);
+        if (novo != COMBINADOR_NENHUM) modo = novo;
+        if (filho->tipo == NO_NOME) {
+            if (modo == COMBINADOR_AS) {
+                declarar(a, filho, "prefixo_import", NULL);
+                modo = COMBINADOR_NENHUM;
+            } else if (modo == COMBINADOR_SHOW) {
+                declarar(a, filho, "nome_importado", NULL);
+            }
+            /* hide / if: nao cria binding local usavel */
+        }
+        cursor = filho->fim;
+    }
 }
 
 static void checar_atribuicao(Analise *a, const NoSintatico *no) {
@@ -718,7 +809,7 @@ static void percorrer_uso(Analise *a, const NoSintatico *no) {
         return;
     }
     if (no->tipo == NO_ANOTACAO || no->tipo == NO_DIRETIVA) {
-        /* Imports e metadados ficam para tickets seguintes. */
+        /* Diretivas sao registradas em percorrer; usos nao as reprocessam. */
         return;
     }
     for (i = 0; i < no->quantidade_filhos; ++i)
@@ -1112,6 +1203,8 @@ static void percorrer(Analise *a, const NoSintatico *no) {
             percorrer_uso(a, no);
             break;
         case NO_DIRETIVA:
+            percorrer_diretiva_import(a, no);
+            break;
         case NO_ANOTACAO:
         case NO_TIPO:
         case NO_LITERAL:

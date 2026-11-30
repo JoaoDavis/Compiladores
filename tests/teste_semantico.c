@@ -446,6 +446,101 @@ static void verificar_sem_subtipagem_int_para_num(void) {
     liberar_resultado_lexico(&lexico);
 }
 
+static void verificar_import_as_registra_prefixo_e_nome_externo(void) {
+    const char *fonte = "import 'a.dart' as a; void main() { a.foo(); }";
+    ResultadoLexico lexico;
+    ResultadoSintatico sintatico;
+    ResultadoSemantico semantico;
+    analisar_fonte(fonte, &lexico, &sintatico, &semantico);
+    VERIFICAR(contem_simbolo(&semantico, "a", "prefixo_import"));
+    VERIFICAR(!semantico.valido);
+    VERIFICAR(contem_erro(&semantico, "nome_externo"));
+    VERIFICAR(!contem_erro(&semantico, "nao_declarado"));
+    liberar_resultado_semantico(&semantico);
+    liberar_resultado_sintatico(&sintatico);
+    liberar_resultado_lexico(&lexico);
+}
+
+static void verificar_import_show_nome_externo(void) {
+    const char *fonte = "import 'a.dart' show Foo; void main() { Foo x; }";
+    ResultadoLexico lexico;
+    ResultadoSintatico sintatico;
+    ResultadoSemantico semantico;
+    analisar_fonte(fonte, &lexico, &sintatico, &semantico);
+    VERIFICAR(contem_simbolo(&semantico, "Foo", "nome_importado"));
+    VERIFICAR(!semantico.valido);
+    VERIFICAR(contem_erro(&semantico, "nome_externo"));
+    VERIFICAR(!contem_erro(&semantico, "nao_declarado"));
+    VERIFICAR(!contem_erro(&semantico, "tipo_nao_resolvido"));
+    liberar_resultado_semantico(&semantico);
+    liberar_resultado_sintatico(&sintatico);
+    liberar_resultado_lexico(&lexico);
+}
+
+static void verificar_import_sem_as_nem_show_nao_cria_bindings(void) {
+    const char *fonte = "import 'a.dart'; void main() { Foo x; y = 1; }";
+    ResultadoLexico lexico;
+    ResultadoSintatico sintatico;
+    ResultadoSemantico semantico;
+    analisar_fonte(fonte, &lexico, &sintatico, &semantico);
+    VERIFICAR(!contem_simbolo(&semantico, "Foo", "nome_importado"));
+    VERIFICAR(!contem_simbolo(&semantico, "Foo", "prefixo_import"));
+    VERIFICAR(!semantico.valido);
+    VERIFICAR(contem_erro(&semantico, "tipo_nao_resolvido") ||
+              contem_erro(&semantico, "nao_declarado"));
+    VERIFICAR(contem_erro(&semantico, "nao_declarado"));
+    VERIFICAR(!contem_erro(&semantico, "nome_externo"));
+    liberar_resultado_semantico(&semantico);
+    liberar_resultado_sintatico(&sintatico);
+    liberar_resultado_lexico(&lexico);
+}
+
+static void verificar_import_as_e_show_juntos(void) {
+    const char *fonte =
+        "import 'a.dart' as a show Item; void main() { a.x; Item y; }";
+    ResultadoLexico lexico;
+    ResultadoSintatico sintatico;
+    ResultadoSemantico semantico;
+    analisar_fonte(fonte, &lexico, &sintatico, &semantico);
+    VERIFICAR(contem_simbolo(&semantico, "a", "prefixo_import"));
+    VERIFICAR(contem_simbolo(&semantico, "Item", "nome_importado"));
+    VERIFICAR(!semantico.valido);
+    VERIFICAR(contar_erros(&semantico, "nome_externo") >= 2);
+    VERIFICAR(!contem_erro(&semantico, "nao_declarado"));
+    liberar_resultado_semantico(&semantico);
+    liberar_resultado_sintatico(&sintatico);
+    liberar_resultado_lexico(&lexico);
+}
+
+static void verificar_import_hide_nao_cria_nome_importado(void) {
+    const char *fonte = "import 'a.dart' hide Foo; void main() { Foo x; }";
+    ResultadoLexico lexico;
+    ResultadoSintatico sintatico;
+    ResultadoSemantico semantico;
+    analisar_fonte(fonte, &lexico, &sintatico, &semantico);
+    VERIFICAR(!contem_simbolo(&semantico, "Foo", "nome_importado"));
+    VERIFICAR(contem_erro(&semantico, "tipo_nao_resolvido"));
+    VERIFICAR(!contem_erro(&semantico, "nome_externo"));
+    liberar_resultado_semantico(&semantico);
+    liberar_resultado_sintatico(&sintatico);
+    liberar_resultado_lexico(&lexico);
+}
+
+static void verificar_import_anotado_registra_prefixo(void) {
+    const char *fonte =
+        "@deprecated\nimport 'a.dart' as a; void main() { a.foo(); }";
+    ResultadoLexico lexico;
+    ResultadoSintatico sintatico;
+    ResultadoSemantico semantico;
+    analisar_fonte(fonte, &lexico, &sintatico, &semantico);
+    VERIFICAR(contem_simbolo(&semantico, "a", "prefixo_import"));
+    VERIFICAR(contem_erro(&semantico, "nome_externo"));
+    VERIFICAR(!contem_erro(&semantico, "nao_declarado"));
+    liberar_resultado_semantico(&semantico);
+    liberar_resultado_sintatico(&sintatico);
+    liberar_resultado_lexico(&lexico);
+}
+
 int main(void) {
     verificar_main_valido();
     verificar_ambiente_embutido();
@@ -471,6 +566,12 @@ int main(void) {
     verificar_argumento_incompativel();
     verificar_dynamic_compativel_nos_dois_sentidos();
     verificar_sem_subtipagem_int_para_num();
+    verificar_import_as_registra_prefixo_e_nome_externo();
+    verificar_import_show_nome_externo();
+    verificar_import_sem_as_nem_show_nao_cria_bindings();
+    verificar_import_as_e_show_juntos();
+    verificar_import_hide_nao_cria_nome_importado();
+    verificar_import_anotado_registra_prefixo();
     puts("API semantica: OK");
     return 0;
 }
