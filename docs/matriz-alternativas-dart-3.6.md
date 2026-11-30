@@ -7,8 +7,9 @@ Cada linha associa uma alternativa de produção (escolha `|`) a um ou mais
 identificadores da [matriz de cobertura](matriz-dart-3.6.md), da
 [matriz de expressões](matriz-expressoes.md), da
 [matriz de tipos](matriz-tipos.md), da
-[matriz de coleções](matriz-colecoes.md) e da
-[matriz de membros](matriz-membros.md). Cada identificador nomeia um
+[matriz de coleções](matriz-colecoes.md), da
+[matriz de membros](matriz-membros.md) e da
+[matriz de comandos](matriz-comandos.md). Cada identificador nomeia um
 par válido/inválido executado pela CLI; a coluna API da matriz geral indica
 quando filhos e faixas também são conferidos. Produções com uma única
 alternativa são exercitadas pelos mesmos casos da família.

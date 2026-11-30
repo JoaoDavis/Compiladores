@@ -108,6 +108,8 @@ set(padrao_diagnosticos "Linha \\| Encontrado \\| Esperado \\| Mensagem[^\r\n]*[
 file(WRITE "${entrada}" [=[
 void f() async* {
     { var local = 1; }
+    late final int n = 1;
+    int local(int x) { return x; }
     if (ok) f(); else g();
     for (;;) break;
     await for (var x in xs) continue;
@@ -117,6 +119,7 @@ void f() async* {
     try { throw erro; } catch (e) { rethrow; } finally {}
     assert(ok);
     yield* xs;
+    print(1);
     return;
 }
 void g() { break ausente; continue; rethrow; }
@@ -126,6 +129,22 @@ execute_process(COMMAND "${PROGRAMA}" "${entrada}" TIMEOUT 10
 if(NOT status STREQUAL "0" OR NOT saida MATCHES "Nenhum erro sintatico"
    OR NOT saida MATCHES "Resultado: sintaxe valida")
     message(FATAL_ERROR "CLI rejeitou comandos no corpo da funcao: ${saida}")
+endif()
+
+execute_process(COMMAND "${PROGRAMA}" --ast "${entrada}" TIMEOUT 10
+    RESULT_VARIABLE status OUTPUT_VARIABLE saida)
+if(NOT status STREQUAL "0" OR NOT saida MATCHES "Resultado: sintaxe valida"
+   OR NOT saida MATCHES "NO_BLOCO \\[[0-9]+,[0-9]+\\)"
+   OR NOT saida MATCHES "NO_VARIAVEL \\[[0-9]+,[0-9]+\\)"
+   OR NOT saida MATCHES "NO_FUNCAO \\[[0-9]+,[0-9]+\\)"
+   OR NOT saida MATCHES "NO_IF \\[[0-9]+,[0-9]+\\)"
+   OR NOT saida MATCHES "NO_FOR \\[[0-9]+,[0-9]+\\)"
+   OR NOT saida MATCHES "NO_WHILE \\[[0-9]+,[0-9]+\\)"
+   OR NOT saida MATCHES "NO_SWITCH \\[[0-9]+,[0-9]+\\)"
+   OR NOT saida MATCHES "NO_TRY \\[[0-9]+,[0-9]+\\)"
+   OR NOT saida MATCHES "NO_COMANDO \\[[0-9]+,[0-9]+\\)"
+   OR NOT saida MATCHES "NO_RETORNO \\[[0-9]+,[0-9]+\\)")
+    message(FATAL_ERROR "CLI --ast nao mostrou categorias de comandos: ${saida}")
 endif()
 
 file(WRITE "${entrada}" [=[
@@ -146,6 +165,18 @@ if(NOT status STREQUAL "0" OR NOT saida MATCHES "Resultado: sintaxe invalida"
    OR NOT diagnosticos MATCHES "\n6 *\\| if \\| declaracao"
    OR diagnosticos MATCHES "\n[457] *\\|")
     message(FATAL_ERROR "CLI nao diagnosticou ou recuperou comandos invalidos: ${saida}")
+endif()
+
+execute_process(COMMAND "${PROGRAMA}" --ast "${entrada}" TIMEOUT 10
+    RESULT_VARIABLE status OUTPUT_VARIABLE saida)
+if(NOT status STREQUAL "0" OR NOT saida MATCHES "Resultado: sintaxe invalida"
+   OR NOT saida MATCHES "NO_VARIAVEL \\[[0-9]+,[0-9]+\\) recuperado"
+   OR NOT saida MATCHES "NO_SWITCH \\[[0-9]+,[0-9]+\\) recuperado"
+   OR NOT saida MATCHES "NO_RETORNO \\[[0-9]+,[0-9]+\\)"
+   OR saida MATCHES "NO_RETORNO \\[[0-9]+,[0-9]+\\) recuperado"
+   OR NOT saida MATCHES "NO_FUNCAO \\[[0-9]+,[0-9]+\\)"
+   OR NOT saida MATCHES "NO_RECUPERADO \\[[0-9]+,[0-9]+\\) recuperado")
+    message(FATAL_ERROR "CLI --ast nao recuperou comandos preservando retorno e g: ${saida}")
 endif()
 
 file(WRITE "${entrada}" [=[
