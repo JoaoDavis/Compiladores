@@ -56,6 +56,22 @@ indica a cobertura correspondente na API pública em
 | `classDeclaration`, `classMemberDeclaration`, `mixinDeclaration`, `enumType`, `enumEntry`, `extensionDeclaration`, `extensionTypeDeclaration`, `typeAlias`. Variantes com `augment` | `augment_class`, `augment_mixin`, `augment_enum`, `augment_extension`, `augment_extension_type`, `augment_superior` | Testes de declarações aumentadas em `main` |
 | `assignmentOperator`, `compoundAssignmentOperator`, `equalityOperator`, `relationalOperator`, `shiftOperator`, `additiveOperator`, `multiplicativeOperator`, `bitwiseOperator`. Operadores em atribuição e expressão binária | `atribuicao_*`, `binario_*` | [Matriz de expressões](matriz-expressoes.md) |
 | `selector`, `assignableSelector`, `unconditionalAssignableSelector`, `argumentPart`. Asserção de nulidade, acesso, indexação, chamada e argumentos de tipo | `seletor_*` | [Matriz de expressões](matriz-expressoes.md) |
+| `declaration`. Campos `abstract` e `static`, inclusive `late` e `external static`, sem inicializador indevido | `campos_abstratos_estaticos` | `verificar_campo_abstrato_recuperado` e `verificar_coberturas_restantes` |
+| `importSpecification`, `combinator`. Importação diferida com `show`/`hide` e exportação; `deferred` sem `as` é erro | `import_deferred` | `verificar_import_deferred` |
+| `partDeclaration`, `importOrExport`, `partDirective`. Parte com exportação e nova diretiva `part` após o cabeçalho | `parte_com_importacao` | `verificar_coberturas_restantes` |
+| `typeAlias`, `functionTypeAlias`, `functionPrefix`. Forma antiga de `typedef` com ou sem tipo de retorno | `typedef_antigo` | `verificar_coberturas_restantes` |
+| `functionType`, `parameterTypeList`, `optionalParameterTypes`, `recordType`. Grupos posicionais ou nomeados e registro vazio; ambos os grupos na mesma lista são erro | `tipo_funcao_grupos` | `verificar_coberturas_restantes` |
+| `thisExpression`, `constructorTearoff`, `constructorInvocation`, `newExpression`. `this`, tear-off `.new` e instanciação genérica nomeada | `this_e_tearoff` | `verificar_this_e_tearoff` |
+| `nullAwareExpressionElement`, `nullAwareMapElement`, `ifElement`, `assertion`. Elemento nulo, `if` em coleção e `assert` com mensagem | `elemento_nulo_assert` | `verificar_coberturas_restantes` |
+| `awaitExpression`, `incrementOperator`, `unaryExpression`. `await` unário e incrementos prefixo/posfixo; literal após `++` é erro | `await_e_incremento` | `verificar_coberturas_restantes` |
+| `extensionDeclaration`, `operator`. Extensão anônima e operadores `~`, `-`, `[]` e `[]=` | `extensao_anonima_operadores` | `verificar_coberturas_restantes` |
+| `classModifiers`, `mixinClassModifiers`, `mixinApplication`. Modificadores de classe e aplicação com vários mixins e interfaces | `modificadores_de_classe` | `verificar_coberturas_restantes` |
+| `constantPattern`, `restPattern`, `nullCheckPattern`, `nullAssertPattern`. Constantes, resto tipificado e sufixos `?`/`!` | `padroes_constantes_e_resto` | `verificar_coberturas_restantes` |
+| `shiftOperator`, `compoundAssignmentOperator`. Deslocamento e atribuição `>>>`/`>>`, inclusive formas compactas | `deslocamento_separado` | `verificar_coberturas_restantes` |
+| `label`, `breakStatement`, `continueStatement`, `whileStatement`. Rótulos aninhados; `assert` com três argumentos é erro | `rotulos_e_assert` | `verificar_coberturas_restantes` |
+
+A rastreabilidade de cada alternativa com escolha `|` está em
+[matriz-alternativas-dart-3.6.md](matriz-alternativas-dart-3.6.md).
 
 O caso `fim_diretiva` verifica a inserção recuperável do ponto e vírgula
 de uma importação. A CLI e a API confirmam que a declaração seguinte
@@ -108,11 +124,12 @@ reportado pelo lexer sem um segundo diagnóstico sintático.
   posterior. A CLI confere as linhas dos diagnósticos, o resumo e a AST.
   [`unidade_invalida.dart`](../tests/conformidade/unidade_invalida.dart)
 
-## Cobertura pendente
+## Inventário de alternativas
 
-A matriz registra os pares executados pela suíte. A rastreabilidade
-individual de todas as alternativas da gramática continua pendente. Por
-exemplo, os casos de operadores e seletores verificam as formas isoladas e
-algumas composições, como atribuição após acesso nulo e indexação. O
-comparador opcional com o parser do SDK cobre um corpus adicional de
-expressões. [Como executar o comparador](../tools/conformidade/README.md)
+O [inventário de alternativas](matriz-alternativas-dart-3.6.md) associa cada
+alternativa com escolha `|` da gramática fixada a pelo menos um par
+válido/inválido da CLI acima ou da [matriz de expressões](matriz-expressoes.md),
+executado pela suíte. Quando a AST é relevante, a coluna API da matriz indica
+a verificação correspondente. O comparador opcional com o parser do SDK amplia
+o corpus de expressões, sem substituir essa rastreabilidade.
+[Como executar o comparador](../tools/conformidade/README.md)

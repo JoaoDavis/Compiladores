@@ -1950,6 +1950,102 @@ static void verificar_anotacao_de_diretiva(void) {
     liberar_resultado_lexico(&lexico);
 }
 
+static void verificar_campo_abstrato_recuperado(void) {
+    const char *fonte = "class C { abstract int x = 1; int z; }";
+    const char *campo = strstr(fonte, "abstract int x = 1;");
+    const char *seguinte = strstr(fonte, "int z;");
+    ResultadoLexico lexico;
+    ResultadoSintatico sintatico;
+    const NoSintatico *no;
+    VERIFICAR(analisar_lexico((const unsigned char *)fonte, strlen(fonte), &lexico));
+    VERIFICAR(analisar_sintatico((const unsigned char *)fonte, strlen(fonte),
+                                &lexico, &sintatico));
+    VERIFICAR(!sintatico.valido && sintatico.quantidade_erros == 1);
+    no = procurar_faixa(sintatico.raiz, NO_VARIAVEL, (size_t)(campo - fonte),
+                        (size_t)(campo - fonte) + strlen("abstract int x = 1;"));
+    VERIFICAR(no && no->recuperado);
+    no = procurar_faixa(sintatico.raiz, NO_VARIAVEL, (size_t)(seguinte - fonte),
+                        (size_t)(seguinte - fonte) + strlen("int z;"));
+    VERIFICAR(no && !no->recuperado);
+    liberar_resultado_sintatico(&sintatico);
+    liberar_resultado_lexico(&lexico);
+}
+
+static void verificar_this_e_tearoff(void) {
+    const char *fonte = "void f() { var x = this; var y = C.new; var z = new C.new(); }";
+    ResultadoLexico lexico;
+    ResultadoSintatico sintatico;
+    const NoSintatico *no;
+    VERIFICAR(analisar_lexico((const unsigned char *)fonte, strlen(fonte), &lexico));
+    VERIFICAR(analisar_sintatico((const unsigned char *)fonte, strlen(fonte),
+                                &lexico, &sintatico));
+    VERIFICAR(sintatico.valido);
+    no = procurar_faixa(sintatico.raiz, NO_NOME, (size_t)(strstr(fonte, "this") - fonte),
+                        (size_t)(strstr(fonte, "this") - fonte) + 4);
+    VERIFICAR(no && !no->recuperado);
+    no = procurar_faixa(sintatico.raiz, NO_ACESSO, (size_t)(strstr(fonte, "C.new") - fonte),
+                        (size_t)(strstr(fonte, "C.new") - fonte) + 5);
+    VERIFICAR(no && no->quantidade_filhos == 2 && no->filhos[1]->tipo == NO_NOME);
+    no = procurar_faixa(sintatico.raiz, NO_CHAMADA,
+                        (size_t)(strstr(fonte, "new C.new()") - fonte),
+                        (size_t)(strstr(fonte, "new C.new()") - fonte) +
+                        strlen("new C.new()"));
+    VERIFICAR(no && no->quantidade_filhos == 2);
+    VERIFICAR(no->filhos[0]->tipo == NO_TIPO && no->filhos[1]->tipo == NO_PARAMETRO);
+    liberar_resultado_sintatico(&sintatico);
+    liberar_resultado_lexico(&lexico);
+}
+
+static void verificar_import_deferred(void) {
+    const char *fonte = "import 'a.dart' deferred as p show A hide B;";
+    ResultadoLexico lexico;
+    ResultadoSintatico sintatico;
+    const NoSintatico *no;
+    VERIFICAR(analisar_lexico((const unsigned char *)fonte, strlen(fonte), &lexico));
+    VERIFICAR(analisar_sintatico((const unsigned char *)fonte, strlen(fonte),
+                                &lexico, &sintatico));
+    VERIFICAR(sintatico.valido && sintatico.raiz->quantidade_filhos == 1);
+    no = sintatico.raiz->filhos[0];
+    VERIFICAR(no->tipo == NO_DIRETIVA && !no->recuperado);
+    VERIFICAR(no->inicio == 0 && no->fim == strlen(fonte));
+    VERIFICAR(no->quantidade_filhos >= 3);
+    liberar_resultado_sintatico(&sintatico);
+    liberar_resultado_lexico(&lexico);
+    verificar_familia("import 'a.dart' deferred; void ok() {}", 0, NO_FUNCAO);
+}
+
+static void verificar_coberturas_restantes(void) {
+    verificar_campo_abstrato_recuperado();
+    verificar_this_e_tearoff();
+    verificar_import_deferred();
+    verificar_familia(
+        "class C { abstract final int x; static const int n = 1; static late var q; }",
+        1, NO_VARIAVEL);
+    verificar_familia("part of 'a.dart'; export 'b.dart'; void f() {}", 1, NO_DIRETIVA);
+    verificar_familia("typedef int F(int x); typedef G(int x);", 1, NO_TYPEDEF);
+    verificar_familia(
+        "typedef F = void Function(int, [String]); typedef G = void Function({required int x});",
+        1, NO_TIPO);
+    verificar_familia("typedef J = void Function(int, [String], {int x});", 0, NO_TYPEDEF);
+    verificar_familia("void f() { var x = [?a]; var y = {?k: v}; assert(true, 'm',); }",
+                      1, NO_COLECAO);
+    verificar_familia("void f() async { var x = await e; ++a; a++; }", 1, NO_OPERACAO);
+    verificar_familia("void f() { var x = ++1; return; }", 0, NO_RETORNO);
+    verificar_familia("extension on List<int> {} class C { int operator ~() => 0; }",
+                      1, NO_OPERADOR);
+    verificar_familia(
+        "base mixin class M {} sealed class S {} class C = B with M implements I;",
+        1, NO_APLICACAO_MIXIN);
+    verificar_familia("class C = B;", 0, NO_APLICACAO_MIXIN);
+    verificar_familia(
+        "void f() { switch (v) { case true: case const [1]: case -1: break; } "
+        "[a, ...var b] = v; }",
+        1, NO_PADRAO);
+    verificar_familia("void f() { a >>>= b; var x = a >>> c; }", 1, NO_ATRIBUICAO);
+    verificar_familia("void f() { a: while (true) { break a; continue a; } }", 1, NO_WHILE);
+    verificar_familia("void f() { assert(a, b, c); return; }", 0, NO_RETORNO);
+}
+
 int main(int argc, char **argv) {
     VERIFICAR(argc == 1 || argc == 3);
     if (argc == 3) {
@@ -1958,6 +2054,7 @@ int main(int argc, char **argv) {
     }
     verificar_campo_covariante();
     verificar_anotacao_de_diretiva();
+    verificar_coberturas_restantes();
     verificar_funcoes_assincronas_e_geradoras();
     verificar_familia("void f() { late<T extends Unknown>() {} late(); late = x; late (A, B) par; }",
                       1, NO_ATRIBUICAO);

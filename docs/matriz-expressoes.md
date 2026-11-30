@@ -80,8 +80,9 @@ de estrutura e recuperação correspondentes estão em
 | `functionExpression` e `functionPrimary` | `(T? x) => x`, `<@A T>() => x`, `() async => x`, `() sync* { yield x; }` | `() sync => x`, `() async* => x`, `(required x) => x`, `<T extends void>() => x` |
 | `switchExpression`, `guardedPattern` e `castPattern` | `switch (v) { x? when ok => x }`, `switch (v) { x as void => x }` | `switch (v) { [x: y] => x }`, `switch (v) { var x when => x }` |
 
-A matriz geral da issue #12 ainda reúne a cobertura sistemática das
-combinações entre essas produções.
+A cobertura sistemática das produções e de suas alternativas está na
+[matriz geral](matriz-dart-3.6.md) e no
+[inventário de alternativas](matriz-alternativas-dart-3.6.md) da issue #12.
 
 A gramática lê `>` e `=` como símbolos separados nas produções de relação,
 deslocamento e atribuição composta. O lexer também produz formas compactas
