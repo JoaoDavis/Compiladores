@@ -182,7 +182,17 @@ verificar_par(augment_extension_type [=[augment extension type Id implements I {
     [=[augment extension type Id(int x) {}]=] "NO_EXTENSAO_TIPO")
 verificar_par(augment_superior [=[augment typedef T = Unknown; augment int f() => 1; augment final int x;]=]
     [=[augment external int f() {}]=] "NO_TYPEDEF" "NO_FUNCAO" "NO_VARIAVEL")
-
+verificar_par(campo_covariante
+    [=[class C { covariant int x; covariant late var y; covariant late final int z; }]=]
+    [=[class C { covariant int x = 1; int z; }]=]
+    "NO_VARIAVEL" "NO_CLASSE")
+verificar_par(anotacao_de_diretiva
+    [=[@p.B<T>.named(1) @C.new() library a.b;]=]
+    [=[@p.B<T> library a; void ok() {}]=]
+    "NO_ANOTACAO" "NO_DIRETIVA")
+file(WRITE "${entrada}" [=[@p.B<T> library a; void ok() {}]=])
+verificar_unidade(anotacao_sem_chamada "${entrada}" invalida
+    "NO_DIRETIVA [^\r\n]+ recuperado" "NO_FUNCAO")
 foreach(aspas IN ITEMS "'" "\"")
     foreach(delimitador IN ITEMS "${aspas}" "${aspas}${aspas}${aspas}")
         verificar_par("string_bruta_${delimitador}"

@@ -2554,7 +2554,8 @@ static NoSintatico *campo_com_modificador(Parser *p, NoSintatico *no,
     int constante = tomar(p, "const");
     int final = !constante && tomar(p, "final");
     int inferido = !constante && !final && tomar(p, "var");
-    int admite_valor = !(externo || abstrato || (covariante && final));
+    /* As produções com covariant usam identifierList, sem inicializador. */
+    int admite_valor = !(externo || abstrato || covariante);
     if ((constante && (tardio || !estatico || externo)) ||
         (tardio && (externo || abstrato)) ||
         (covariante && final && (!tardio || externo || abstrato))) {
@@ -2920,7 +2921,7 @@ static NoSintatico *funcao_ou_membro(Parser *p, const Token *dono) {
         return no;
     }
     if (!tem_tipo) exigir(p, "tipo ou lista de parametros", no);
-    lista_de_campos(p, no, !(externo || abstrato), 1);
+    lista_de_campos(p, no, !(externo || abstrato || covariante), 1);
     return no;
 }
 
@@ -3082,27 +3083,29 @@ static NoSintatico *representacao(Parser *p) {
 
 static void pular_metadados(Parser *q) {
     while (tomar(q, "@")) {
+        unsigned nivel;
         if (nome(q)) consumir(q);
-        if (tomar(q, "<")) {
-            unsigned nivel = 1;
-            while (!fim(q) && nivel) {
-                const Token *t = atual(q);
-                size_t k;
-                if (aceita(q, "<")) ++nivel;
-                else if (t->tamanho && t->inicio + t->tamanho <= q->tamanho) {
-                    for (k = 0; k < t->tamanho &&
-                         q->entrada[t->inicio + k] == '>'; ++k)
-                        if (nivel) --nivel;
+        for (;;) {
+            if (tomar(q, "<")) {
+                nivel = 1;
+                while (!fim(q) && nivel) {
+                    const Token *t = atual(q);
+                    size_t k;
+                    if (aceita(q, "<")) ++nivel;
+                    else if (t->tamanho && t->inicio + t->tamanho <= q->tamanho) {
+                        for (k = 0; k < t->tamanho &&
+                             q->entrada[t->inicio + k] == '>'; ++k)
+                            if (nivel) --nivel;
+                    }
+                    consumir(q);
                 }
-                consumir(q);
             }
-        }
-        while (tomar(q, ".")) {
-            if (nome(q)) consumir(q);
+            if (!tomar(q, ".")) break;
+            if (nome(q) || aceita(q, "new")) consumir(q);
             else break;
         }
         if (tomar(q, "(")) {
-            unsigned nivel = 1;
+            nivel = 1;
             while (!fim(q) && nivel) {
                 if (aceita(q, "(")) ++nivel;
                 if (aceita(q, ")")) --nivel;

@@ -1839,12 +1839,125 @@ static void verificar_unidade_combinada(const char *caminho, int valido) {
     liberar_resultado_lexico(&lexico);
 }
 
+static void verificar_campo_covariante(void) {
+    const char *fonte = "class C { covariant int x; covariant late int y = 1; int z; }";
+    const char *campo = strstr(fonte, "covariant late int y = 1;");
+    const char *seguinte = strstr(fonte, "int z;");
+    ResultadoLexico lexico;
+    ResultadoSintatico sintatico;
+    const NoSintatico *no;
+
+    VERIFICAR(analisar_lexico((const unsigned char *)fonte, strlen(fonte), &lexico));
+    VERIFICAR(analisar_sintatico((const unsigned char *)fonte, strlen(fonte),
+                                &lexico, &sintatico));
+    VERIFICAR(!sintatico.valido && sintatico.quantidade_erros == 1);
+    VERIFICAR(sintatico.raiz->recuperado);
+    no = procurar_faixa(sintatico.raiz, NO_VARIAVEL, (size_t)(campo - fonte),
+                        (size_t)(campo - fonte) + strlen("covariant late int y = 1;"));
+    VERIFICAR(no && no->recuperado);
+    no = procurar_faixa(sintatico.raiz, NO_VARIAVEL, (size_t)(seguinte - fonte),
+                        (size_t)(seguinte - fonte) + strlen("int z;"));
+    VERIFICAR(no && !no->recuperado);
+    liberar_resultado_sintatico(&sintatico);
+    liberar_resultado_lexico(&lexico);
+
+    fonte = "class C { covariant int x; covariant late var y; covariant late final int z; }";
+    VERIFICAR(analisar_lexico((const unsigned char *)fonte, strlen(fonte), &lexico));
+    VERIFICAR(analisar_sintatico((const unsigned char *)fonte, strlen(fonte),
+                                &lexico, &sintatico));
+    VERIFICAR(sintatico.valido && sintatico.quantidade_erros == 0);
+    {
+        const char *campos[] = {
+            "covariant int x;", "covariant late var y;", "covariant late final int z;"
+        };
+        size_t i;
+        for (i = 0; i < 3; ++i) {
+            const char *trecho = strstr(fonte, campos[i]);
+            no = procurar_faixa(sintatico.raiz, NO_VARIAVEL, (size_t)(trecho - fonte),
+                                (size_t)(trecho - fonte) + strlen(campos[i]));
+            VERIFICAR(no && !no->recuperado && no->quantidade_filhos >= 1);
+            VERIFICAR(no->filhos[no->quantidade_filhos - 1]->tipo == NO_NOME);
+        }
+    }
+    liberar_resultado_sintatico(&sintatico);
+    liberar_resultado_lexico(&lexico);
+
+    fonte = "class C { covariant int x = 1; int z; }";
+    campo = strstr(fonte, "covariant int x = 1;");
+    seguinte = strstr(fonte, "int z;");
+    VERIFICAR(analisar_lexico((const unsigned char *)fonte, strlen(fonte), &lexico));
+    VERIFICAR(analisar_sintatico((const unsigned char *)fonte, strlen(fonte),
+                                &lexico, &sintatico));
+    VERIFICAR(!sintatico.valido && sintatico.quantidade_erros == 1);
+    no = procurar_faixa(sintatico.raiz, NO_VARIAVEL, (size_t)(campo - fonte),
+                        (size_t)(campo - fonte) + strlen("covariant int x = 1;"));
+    VERIFICAR(no && no->recuperado);
+    no = procurar_faixa(sintatico.raiz, NO_VARIAVEL, (size_t)(seguinte - fonte),
+                        (size_t)(seguinte - fonte) + strlen("int z;"));
+    VERIFICAR(no && !no->recuperado);
+    liberar_resultado_sintatico(&sintatico);
+    liberar_resultado_lexico(&lexico);
+}
+
+static void verificar_anotacao_de_diretiva(void) {
+    const char *fonte = "@p.B<T>.named(1) library a.b;";
+    const char *anotacao = "@p.B<T>.named(1)";
+    ResultadoLexico lexico;
+    ResultadoSintatico sintatico;
+    const NoSintatico *no, *marca;
+    const char *seguinte;
+
+    VERIFICAR(analisar_lexico((const unsigned char *)fonte, strlen(fonte), &lexico));
+    VERIFICAR(analisar_sintatico((const unsigned char *)fonte, strlen(fonte),
+                                &lexico, &sintatico));
+    VERIFICAR(sintatico.valido && sintatico.quantidade_erros == 0);
+    VERIFICAR(sintatico.raiz->quantidade_filhos == 1);
+    no = sintatico.raiz->filhos[0];
+    VERIFICAR(no->tipo == NO_DIRETIVA && !no->recuperado);
+    marca = no->filhos[0];
+    VERIFICAR(marca->tipo == NO_ANOTACAO && !marca->recuperado);
+    VERIFICAR(marca->inicio == 0 && marca->fim == strlen(anotacao));
+    VERIFICAR(marca->quantidade_filhos == 5);
+    VERIFICAR(marca->filhos[2]->tipo == NO_TIPO);
+    VERIFICAR(marca->filhos[2]->inicio == (size_t)(strstr(fonte, "<T>") - fonte));
+    VERIFICAR(marca->filhos[2]->fim == marca->filhos[2]->inicio + 3);
+    VERIFICAR(marca->filhos[4]->tipo == NO_PARAMETRO);
+    liberar_resultado_sintatico(&sintatico);
+    liberar_resultado_lexico(&lexico);
+
+    fonte = "@C.new() library l;";
+    VERIFICAR(analisar_lexico((const unsigned char *)fonte, strlen(fonte), &lexico));
+    VERIFICAR(analisar_sintatico((const unsigned char *)fonte, strlen(fonte),
+                                &lexico, &sintatico));
+    VERIFICAR(sintatico.valido && sintatico.raiz->filhos[0]->tipo == NO_DIRETIVA);
+    marca = sintatico.raiz->filhos[0]->filhos[0];
+    VERIFICAR(marca->tipo == NO_ANOTACAO && marca->fim == strlen("@C.new()"));
+    VERIFICAR(marca->quantidade_filhos == 3 && marca->filhos[1]->tipo == NO_NOME);
+    VERIFICAR(marca->filhos[1]->inicio == (size_t)(strstr(fonte, "new") - fonte));
+    liberar_resultado_sintatico(&sintatico);
+    liberar_resultado_lexico(&lexico);
+
+    fonte = "@p.B<T> library a; void ok() {}";
+    seguinte = strstr(fonte, "void ok() {}");
+    VERIFICAR(analisar_lexico((const unsigned char *)fonte, strlen(fonte), &lexico));
+    VERIFICAR(analisar_sintatico((const unsigned char *)fonte, strlen(fonte),
+                                &lexico, &sintatico));
+    VERIFICAR(!sintatico.valido && sintatico.quantidade_erros == 1);
+    no = procurar_faixa(sintatico.raiz, NO_FUNCAO, (size_t)(seguinte - fonte),
+                        (size_t)(seguinte - fonte) + strlen("void ok() {}"));
+    VERIFICAR(no && !no->recuperado);
+    liberar_resultado_sintatico(&sintatico);
+    liberar_resultado_lexico(&lexico);
+}
+
 int main(int argc, char **argv) {
     VERIFICAR(argc == 1 || argc == 3);
     if (argc == 3) {
         verificar_unidade_combinada(argv[1], 1);
         verificar_unidade_combinada(argv[2], 0);
     }
+    verificar_campo_covariante();
+    verificar_anotacao_de_diretiva();
     verificar_funcoes_assincronas_e_geradoras();
     verificar_familia("void f() { late<T extends Unknown>() {} late(); late = x; late (A, B) par; }",
                       1, NO_ATRIBUICAO);

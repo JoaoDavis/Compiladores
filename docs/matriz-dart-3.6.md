@@ -46,6 +46,8 @@ indica a cobertura correspondente na API pública em
 | `topLevelDefinition`, `finalVarOrType`, `identifierList`. Variáveis externas sem inicializador, declarações tardias, identificadores em assinaturas e acessores com tipo de registro | `external_variaveis`, `external_sem_inicializador`, `modificadores_superiores`, `late_superior`, `nomes_de_declaracao`, `acessor_de_registro` | Testes de declarações externas, tardias e nomes de função em `main` |
 | `localFunctionDeclaration`, `localVariableDeclaration`, `expressionStatement`. Função local genérica com limite de tipo, chamada e atribuição com o identificador `late`, variável tardia com tipo de registro e distinção entre construção constante e declaração `const` | `late_local`, `const_local` | Pares correspondentes em `main` verificam as categorias e a preservação do retorno após os erros |
 | `builtInIdentifier`, `typeIdentifierNotType`, `forInitializerStatement`. `dynamic` como nome de função genérica, alvo de chamada e de atribuição, e como tipo de variável | `dynamic_local` | `verificar_dynamic_local` verifica filhos e faixas da AST, um único diagnóstico e a preservação do retorno após uma atribuição incompleta |
+| `declaration`, `identifierList`. Campo `covariant`, com ou sem `late` e `final`, sem inicializador. Um inicializador é erro e o membro seguinte permanece | `campo_covariante` | `verificar_campo_covariante` verifica a faixa recuperada do campo e a preservação do membro seguinte |
+| `metadatum`, `constructorDesignation`. Anotação qualificada com argumentos de tipo, ou construtor `.new`, antes de uma diretiva. Argumentos de tipo sem chamada são erro e a função seguinte permanece | `anotacao_de_diretiva` | `verificar_anotacao_de_diretiva` verifica filhos e faixas da anotação e a preservação da função seguinte |
 | `switchExpressionCase`, `switchExpression`, `switchStatementCase`. Expressão `switch` como comando, expressão vazia seguida por operador ou seletor e caso rotulado em comando `switch` | `switch_expressao_comando`, `switch_vazio_expressao` | Pares correspondentes em `main` verificam categorias e a preservação do retorno após um braço ou operando incompleto |
 | `forLoopParts`, `forInitializerStatement`. Expressão com construção constante ou declaração tardia com tipo de registro no inicializador | `inicializador_for` | Par correspondente em `main` verifica a presença do laço nos dois casos |
 | `forInLoopPrefix`. Identificador, declaração e padrão de registro com metadados. O prefixo não admite inicializador com `=` | `prefixo_for_in` | Caso correspondente em `main` |
@@ -86,6 +88,11 @@ reportado pelo lexer sem um segundo diagnóstico sintático.
   `late` ou `const`. Antes de uma lista de parâmetros, palavras como
   `external` e `augment` podem nomear funções. A análise usa o contexto da
   declaração para distinguir os dois usos e preservar a AST recuperada.
+- Campo `covariant` segue `identifierList`: não aceita inicializador, com ou
+  sem `late`. O membro seguinte permanece na AST.
+- A decisão de tratar `@...` como diretiva acompanha a produção `metadatum`.
+  Argumentos de tipo depois de um nome qualificado e o construtor `.new`
+  continuam sendo anotação, não o início de uma declaração.
 
 ## Unidades combinadas
 
