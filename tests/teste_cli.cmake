@@ -33,10 +33,18 @@ abstract base mixin class MC {}
 class C<T> = B<T> with M<T>;
 enum E<T> { a, b<int>.new(1); const E.new(int v); }
 extension <T> on List<T> { T get first => this[0]; }
+extension Named on num { set scale(int v) {} int operator ~() => 0; }
 extension type const Id.new(int value) implements I {
   Id.zero() : this.new(0);
   factory Id.copy(int v) = Other<int>.new;
   bool operator <(Id other) => value < other.value;
+}
+class D extends B with M implements I {
+  D(this.x, {required this.y}) : this.x = x, assert(x > 0), super.new();
+  final int x;
+  void f(int a, [int b = 1]) {}
+  int operator [](int i) => i;
+  void operator []=(int i, int v) {}
 }
 ]=])
 execute_process(COMMAND "${PROGRAMA}" "${entrada}" RESULT_VARIABLE status OUTPUT_VARIABLE saida)
@@ -45,18 +53,54 @@ if(NOT status EQUAL 0 OR NOT saida MATCHES "Nenhum erro sintatico"
     message(FATAL_ERROR "CLI rejeitou declaracoes de tipo e membros: ${saida}")
 endif()
 
+execute_process(COMMAND "${PROGRAMA}" --ast "${entrada}" RESULT_VARIABLE status OUTPUT_VARIABLE saida)
+if(NOT status EQUAL 0 OR NOT saida MATCHES "Resultado: sintaxe valida"
+   OR NOT saida MATCHES "NO_MIXIN \\[[0-9]+,[0-9]+\\)"
+   OR NOT saida MATCHES "NO_CLASSE \\[[0-9]+,[0-9]+\\)"
+   OR NOT saida MATCHES "NO_APLICACAO_MIXIN \\[[0-9]+,[0-9]+\\)"
+   OR NOT saida MATCHES "NO_ENUM \\[[0-9]+,[0-9]+\\)"
+   OR NOT saida MATCHES "NO_ENTRADA_ENUM \\[[0-9]+,[0-9]+\\)"
+   OR NOT saida MATCHES "NO_EXTENSAO \\[[0-9]+,[0-9]+\\)"
+   OR NOT saida MATCHES "NO_EXTENSAO_TIPO \\[[0-9]+,[0-9]+\\)"
+   OR NOT saida MATCHES "NO_REPRESENTACAO \\[[0-9]+,[0-9]+\\)"
+   OR NOT saida MATCHES "NO_CONSTRUTOR \\[[0-9]+,[0-9]+\\)"
+   OR NOT saida MATCHES "NO_FACTORY \\[[0-9]+,[0-9]+\\)"
+   OR NOT saida MATCHES "NO_OPERADOR \\[[0-9]+,[0-9]+\\) operador=\\[[0-9]+,[0-9]+\\)"
+   OR NOT saida MATCHES "NO_INICIALIZADOR \\[[0-9]+,[0-9]+\\) operador=\\[[0-9]+,[0-9]+\\)"
+   OR NOT saida MATCHES "NO_REDIRECIONAMENTO \\[[0-9]+,[0-9]+\\)"
+   OR NOT saida MATCHES "NO_MEMBRO \\[[0-9]+,[0-9]+\\)"
+   OR NOT saida MATCHES "NO_PARAMETRO \\[[0-9]+,[0-9]+\\)"
+   OR NOT saida MATCHES "NO_VARIAVEL \\[[0-9]+,[0-9]+\\)")
+    message(FATAL_ERROR "CLI --ast nao mostrou declaracoes de tipo e membros: ${saida}")
+endif()
+
 file(WRITE "${entrada}" [=[
 class C {
   C() : x = ;
   int get ok => 1;
 }
 class D { int operator ++(int n) => n; }
+mixin M on A {}
 ]=])
 execute_process(COMMAND "${PROGRAMA}" "${entrada}" RESULT_VARIABLE status OUTPUT_VARIABLE saida)
 if(NOT status EQUAL 0 OR NOT saida MATCHES "2 \\| ; \\| expressao \\| Expressao esperada"
    OR NOT saida MATCHES "5 \\| \\+\\+ \\| operador declaravel \\| Operador invalido"
    OR NOT saida MATCHES "Resultado: sintaxe invalida")
     message(FATAL_ERROR "CLI nao recuperou os membros com erro: ${saida}")
+endif()
+
+execute_process(COMMAND "${PROGRAMA}" --ast "${entrada}" RESULT_VARIABLE status OUTPUT_VARIABLE saida)
+if(NOT status EQUAL 0 OR NOT saida MATCHES "Resultado: sintaxe invalida"
+   OR NOT saida MATCHES "2 \\| ; \\| expressao \\| Expressao esperada"
+   OR NOT saida MATCHES "5 \\| \\+\\+ \\| operador declaravel \\| Operador invalido"
+   OR NOT saida MATCHES "NO_CONSTRUTOR \\[[0-9]+,[0-9]+\\) recuperado"
+   OR NOT saida MATCHES "NO_INICIALIZADOR \\[[0-9]+,[0-9]+\\)[^\r\n]*recuperado"
+   OR NOT saida MATCHES "NO_MEMBRO \\[[0-9]+,[0-9]+\\)"
+   OR saida MATCHES "NO_MEMBRO \\[[0-9]+,[0-9]+\\) recuperado"
+   OR NOT saida MATCHES "NO_OPERADOR \\[[0-9]+,[0-9]+\\)[^\r\n]*recuperado"
+   OR NOT saida MATCHES "NO_MIXIN \\[[0-9]+,[0-9]+\\)"
+   OR saida MATCHES "NO_MIXIN \\[[0-9]+,[0-9]+\\) recuperado")
+    message(FATAL_ERROR "CLI --ast nao recuperou membros mantendo getter e mixin: ${saida}")
 endif()
 
 set(padrao_diagnosticos "Linha \\| Encontrado \\| Esperado \\| Mensagem[^\r\n]*[\r\n]+(.|\n)*")

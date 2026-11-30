@@ -976,6 +976,265 @@ static void verificar_membros_estruturados(void) {
     liberar_resultado_lexico(&lexico);
 }
 
+static void verificar_lacunas_matriz_membros(void) {
+    const char *fonte =
+        "base mixin M<T> on B<T> implements I {}\n"
+        "abstract base mixin class MC {}\n"
+        "class C<T> = B<T> with M<T>;\n"
+        "enum E<T> { a, b<int>.new(1); const E.new(int v); }\n"
+        "extension <T> on List<T> { T get first => this[0]; }\n"
+        "extension Named on num { set scale(int v) {} int operator ~() => 0; }\n"
+        "extension type const Id.new(@A int value) implements I {\n"
+        "  Id.zero() : this.new(0);\n"
+        "  factory Id.copy(int v) = Other<int>.new;\n"
+        "  bool operator <(Id other) => value < other.value;\n"
+        "  int get ok => value;\n"
+        "}\n"
+        "class D extends B with M implements I {\n"
+        "  D(this.x, {required this.y}) : this.x = x, assert(x > 0), super.new();\n"
+        "  final int x;\n"
+        "  late final int y;\n"
+        "  void f(int a, [int b = 1]) {}\n"
+        "  int operator [](int i) => i;\n"
+        "  void operator []=(int i, int v) {}\n"
+        "}\n";
+    ResultadoLexico lexico;
+    ResultadoSintatico sintatico;
+    const NoSintatico *mixin, *classe_mixin, *aplicacao, *enumeracao;
+    const NoSintatico *extensao, *extensao_nomeada, *extensao_tipo, *classe;
+    const NoSintatico *construtor, *factory, *operador, *membro, *campo;
+    const NoSintatico *inicializador, *parametros, *entrada, *representacao;
+    size_t inicio;
+    const char *trecho_mixin = "base mixin M<T> on B<T> implements I {}";
+    const char *trecho_aplicacao = "class C<T> = B<T> with M<T>;";
+    const char *trecho_enum = "enum E<T> { a, b<int>.new(1); const E.new(int v); }";
+    const char *trecho_ext = "extension <T> on List<T> { T get first => this[0]; }";
+    const char *trecho_named = "extension Named on num { set scale(int v) {} int operator ~() => 0; }";
+    const char *trecho_id =
+        "extension type const Id.new(@A int value) implements I {\n"
+        "  Id.zero() : this.new(0);\n"
+        "  factory Id.copy(int v) = Other<int>.new;\n"
+        "  bool operator <(Id other) => value < other.value;\n"
+        "  int get ok => value;\n"
+        "}";
+    const char *trecho_d =
+        "class D extends B with M implements I {\n"
+        "  D(this.x, {required this.y}) : this.x = x, assert(x > 0), super.new();\n"
+        "  final int x;\n"
+        "  late final int y;\n"
+        "  void f(int a, [int b = 1]) {}\n"
+        "  int operator [](int i) => i;\n"
+        "  void operator []=(int i, int v) {}\n"
+        "}";
+
+    VERIFICAR(analisar_lexico((const unsigned char *)fonte, strlen(fonte), &lexico));
+    VERIFICAR(analisar_sintatico((const unsigned char *)fonte, strlen(fonte),
+                                &lexico, &sintatico));
+    VERIFICAR(sintatico.valido && sintatico.quantidade_erros == 0);
+    VERIFICAR(sintatico.raiz->quantidade_filhos == 8);
+
+    inicio = (size_t)(strstr(fonte, trecho_mixin) - fonte);
+    mixin = procurar_faixa(sintatico.raiz, NO_MIXIN, inicio, inicio + strlen(trecho_mixin));
+    VERIFICAR(mixin && mixin->quantidade_filhos == 4);
+    VERIFICAR(texto_no(mixin->filhos[0], fonte, "M"));
+    VERIFICAR(texto_no(mixin->filhos[1], fonte, "<T>"));
+    VERIFICAR(texto_no(mixin->filhos[2], fonte, "B<T>"));
+    VERIFICAR(texto_no(mixin->filhos[3], fonte, "I"));
+
+    classe_mixin = sintatico.raiz->filhos[1];
+    VERIFICAR(classe_mixin->tipo == NO_CLASSE && classe_mixin->quantidade_filhos == 1);
+    VERIFICAR(texto_no(classe_mixin->filhos[0], fonte, "MC"));
+
+    inicio = (size_t)(strstr(fonte, trecho_aplicacao) - fonte);
+    aplicacao = procurar_faixa(sintatico.raiz, NO_APLICACAO_MIXIN, inicio,
+                               inicio + strlen(trecho_aplicacao));
+    VERIFICAR(aplicacao && aplicacao->quantidade_filhos == 4);
+    VERIFICAR(texto_no(aplicacao->filhos[0], fonte, "C"));
+    VERIFICAR(texto_no(aplicacao->filhos[1], fonte, "<T>"));
+    VERIFICAR(texto_no(aplicacao->filhos[2], fonte, "B<T>"));
+    VERIFICAR(texto_no(aplicacao->filhos[3], fonte, "M<T>"));
+
+    inicio = (size_t)(strstr(fonte, trecho_enum) - fonte);
+    enumeracao = procurar_faixa(sintatico.raiz, NO_ENUM, inicio, inicio + strlen(trecho_enum));
+    VERIFICAR(enumeracao && enumeracao->quantidade_filhos == 5);
+    VERIFICAR(texto_no(enumeracao->filhos[0], fonte, "E"));
+    VERIFICAR(texto_no(enumeracao->filhos[1], fonte, "<T>"));
+    VERIFICAR(enumeracao->filhos[2]->tipo == NO_ENTRADA_ENUM);
+    VERIFICAR(texto_no(enumeracao->filhos[2]->filhos[0], fonte, "a"));
+    entrada = enumeracao->filhos[3];
+    VERIFICAR(entrada->tipo == NO_ENTRADA_ENUM && entrada->quantidade_filhos == 4);
+    VERIFICAR(texto_no(entrada->filhos[0], fonte, "b"));
+    VERIFICAR(texto_no(entrada->filhos[1], fonte, "<int>"));
+    VERIFICAR(texto_no(entrada->filhos[2], fonte, "new"));
+    VERIFICAR(entrada->filhos[3]->tipo == NO_PARAMETRO);
+    construtor = enumeracao->filhos[4];
+    VERIFICAR(construtor->tipo == NO_CONSTRUTOR && construtor->quantidade_filhos == 3);
+    VERIFICAR(texto_no(construtor->filhos[0], fonte, "E"));
+    VERIFICAR(texto_no(construtor->filhos[1], fonte, "new"));
+    VERIFICAR(texto_no(construtor->filhos[2], fonte, "(int v)"));
+
+    inicio = (size_t)(strstr(fonte, trecho_ext) - fonte);
+    extensao = procurar_faixa(sintatico.raiz, NO_EXTENSAO, inicio, inicio + strlen(trecho_ext));
+    VERIFICAR(extensao && extensao->quantidade_filhos == 3);
+    VERIFICAR(texto_no(extensao->filhos[0], fonte, "<T>"));
+    VERIFICAR(texto_no(extensao->filhos[1], fonte, "List<T>"));
+    membro = extensao->filhos[2];
+    VERIFICAR(membro->tipo == NO_MEMBRO && membro->quantidade_filhos == 3);
+    VERIFICAR(texto_no(membro->filhos[0], fonte, "T"));
+    VERIFICAR(texto_no(membro->filhos[1], fonte, "first"));
+
+    inicio = (size_t)(strstr(fonte, trecho_named) - fonte);
+    extensao_nomeada = procurar_faixa(sintatico.raiz, NO_EXTENSAO, inicio,
+                                      inicio + strlen(trecho_named));
+    VERIFICAR(extensao_nomeada && extensao_nomeada->quantidade_filhos == 4);
+    VERIFICAR(texto_no(extensao_nomeada->filhos[0], fonte, "Named"));
+    VERIFICAR(texto_no(extensao_nomeada->filhos[1], fonte, "num"));
+    membro = extensao_nomeada->filhos[2];
+    VERIFICAR(membro->tipo == NO_MEMBRO && texto_no(membro->filhos[0], fonte, "scale"));
+    VERIFICAR(texto_no(membro->filhos[1], fonte, "(int v)"));
+    operador = extensao_nomeada->filhos[3];
+    VERIFICAR(operador->tipo == NO_OPERADOR && fonte[operador->operador_inicio] == '~');
+    VERIFICAR(operador->operador_fim == operador->operador_inicio + 1);
+
+    inicio = (size_t)(strstr(fonte, trecho_id) - fonte);
+    extensao_tipo = procurar_faixa(sintatico.raiz, NO_EXTENSAO_TIPO, inicio,
+                                   inicio + strlen(trecho_id));
+    VERIFICAR(extensao_tipo && !extensao_tipo->recuperado);
+    VERIFICAR(extensao_tipo->quantidade_filhos == 7);
+    VERIFICAR(texto_no(extensao_tipo->filhos[0], fonte, "Id"));
+    representacao = extensao_tipo->filhos[1];
+    VERIFICAR(representacao->tipo == NO_REPRESENTACAO);
+    VERIFICAR(texto_no(representacao, fonte, ".new(@A int value)"));
+    VERIFICAR(representacao->filhos[1]->tipo == NO_ANOTACAO);
+    VERIFICAR(texto_no(extensao_tipo->filhos[2], fonte, "I"));
+    construtor = extensao_tipo->filhos[3];
+    VERIFICAR(construtor->tipo == NO_CONSTRUTOR && construtor->quantidade_filhos == 4);
+    VERIFICAR(texto_no(construtor->filhos[0], fonte, "Id"));
+    VERIFICAR(texto_no(construtor->filhos[1], fonte, "zero"));
+    VERIFICAR(construtor->filhos[3]->tipo == NO_REDIRECIONAMENTO);
+    VERIFICAR(texto_no(construtor->filhos[3], fonte, "this.new(0)"));
+    factory = extensao_tipo->filhos[4];
+    VERIFICAR(factory->tipo == NO_FACTORY && factory->quantidade_filhos == 4);
+    VERIFICAR(texto_no(factory->filhos[0], fonte, "Id"));
+    VERIFICAR(texto_no(factory->filhos[1], fonte, "copy"));
+    VERIFICAR(texto_no(factory->filhos[2], fonte, "(int v)"));
+    VERIFICAR(factory->filhos[3]->tipo == NO_REDIRECIONAMENTO);
+    VERIFICAR(texto_no(factory->filhos[3]->filhos[0], fonte, "Other<int>"));
+    VERIFICAR(texto_no(factory->filhos[3]->filhos[1], fonte, "new"));
+    operador = extensao_tipo->filhos[5];
+    VERIFICAR(operador->tipo == NO_OPERADOR && operador->quantidade_filhos == 3);
+    VERIFICAR(fonte[operador->operador_inicio] == '<');
+    VERIFICAR(operador->operador_fim == operador->operador_inicio + 1);
+    VERIFICAR(texto_no(operador->filhos[0], fonte, "bool"));
+    VERIFICAR(texto_no(operador->filhos[1], fonte, "(Id other)"));
+    membro = extensao_tipo->filhos[6];
+    VERIFICAR(membro->tipo == NO_MEMBRO && !membro->recuperado);
+    VERIFICAR(texto_no(membro->filhos[0], fonte, "int"));
+    VERIFICAR(texto_no(membro->filhos[1], fonte, "ok"));
+    VERIFICAR(texto_no(membro->filhos[2], fonte, "value"));
+
+    inicio = (size_t)(strstr(fonte, trecho_d) - fonte);
+    classe = procurar_faixa(sintatico.raiz, NO_CLASSE, inicio, inicio + strlen(trecho_d));
+    VERIFICAR(classe && classe->quantidade_filhos == 10);
+    VERIFICAR(texto_no(classe->filhos[0], fonte, "D"));
+    VERIFICAR(texto_no(classe->filhos[1], fonte, "B"));
+    VERIFICAR(texto_no(classe->filhos[2], fonte, "M"));
+    VERIFICAR(texto_no(classe->filhos[3], fonte, "I"));
+    construtor = classe->filhos[4];
+    VERIFICAR(construtor->tipo == NO_CONSTRUTOR && construtor->quantidade_filhos == 5);
+    VERIFICAR(texto_no(construtor->filhos[0], fonte, "D"));
+    parametros = construtor->filhos[1];
+    VERIFICAR(parametros->tipo == NO_PARAMETRO && parametros->quantidade_filhos == 2);
+    VERIFICAR(texto_no(parametros->filhos[0], fonte, "this.x"));
+    VERIFICAR(texto_no(parametros->filhos[1], fonte, "{required this.y}"));
+    inicializador = construtor->filhos[2];
+    VERIFICAR(inicializador->tipo == NO_INICIALIZADOR);
+    VERIFICAR(texto_no(inicializador, fonte, "this.x = x"));
+    VERIFICAR(inicializador->operador_fim == inicializador->operador_inicio + 1);
+    VERIFICAR(fonte[inicializador->operador_inicio] == '=');
+    inicializador = construtor->filhos[3];
+    VERIFICAR(inicializador->tipo == NO_INICIALIZADOR);
+    VERIFICAR(texto_no(inicializador, fonte, "assert(x > 0)"));
+    inicializador = construtor->filhos[4];
+    VERIFICAR(inicializador->tipo == NO_INICIALIZADOR);
+    VERIFICAR(texto_no(inicializador, fonte, "super.new()"));
+    campo = classe->filhos[5];
+    VERIFICAR(campo->tipo == NO_VARIAVEL && texto_no(campo->filhos[0], fonte, "int"));
+    VERIFICAR(texto_no(campo->filhos[1], fonte, "x"));
+    campo = classe->filhos[6];
+    VERIFICAR(campo->tipo == NO_VARIAVEL && texto_no(campo->filhos[1], fonte, "y"));
+    membro = classe->filhos[7];
+    VERIFICAR(membro->tipo == NO_MEMBRO && membro->quantidade_filhos == 4);
+    VERIFICAR(texto_no(membro->filhos[0], fonte, "void"));
+    VERIFICAR(texto_no(membro->filhos[1], fonte, "f"));
+    parametros = membro->filhos[2];
+    VERIFICAR(parametros->tipo == NO_PARAMETRO && parametros->quantidade_filhos == 2);
+    VERIFICAR(texto_no(parametros->filhos[0], fonte, "int a"));
+    VERIFICAR(texto_no(parametros->filhos[1], fonte, "[int b = 1]"));
+    VERIFICAR(membro->filhos[3]->tipo == NO_BLOCO);
+    operador = classe->filhos[8];
+    VERIFICAR(operador->tipo == NO_OPERADOR);
+    VERIFICAR(operador->operador_fim - operador->operador_inicio == 2);
+    VERIFICAR(memcmp(fonte + operador->operador_inicio, "[]", 2) == 0);
+    operador = classe->filhos[9];
+    VERIFICAR(operador->tipo == NO_OPERADOR);
+    VERIFICAR(operador->operador_fim - operador->operador_inicio == 3);
+    VERIFICAR(memcmp(fonte + operador->operador_inicio, "[]=", 3) == 0);
+
+    liberar_resultado_sintatico(&sintatico);
+    VERIFICAR(!sintatico.raiz && !sintatico.erros && sintatico.quantidade_erros == 0);
+    liberar_resultado_lexico(&lexico);
+
+    {
+        const char *malformados =
+            "class C {\n"
+            "  C() : x = ;\n"
+            "  int get ok => 1;\n"
+            "}\n"
+            "class D { int operator ++(int n) => n; }\n"
+            "mixin M on A {}\n";
+        size_t inicio_ok = (size_t)(strstr(malformados, "int get ok") - malformados);
+        const char *trecho_mixin = "mixin M on A {}";
+        size_t inicio_mixin = (size_t)(strstr(malformados, trecho_mixin) - malformados);
+        const NoSintatico *classe_c, *classe_d, *mixin_ok, *getter, *op_invalido;
+        VERIFICAR(analisar_lexico((const unsigned char *)malformados, strlen(malformados),
+                                  &lexico));
+        VERIFICAR(analisar_sintatico((const unsigned char *)malformados, strlen(malformados),
+                                    &lexico, &sintatico));
+        VERIFICAR(!sintatico.valido && sintatico.raiz->recuperado);
+        VERIFICAR(sintatico.quantidade_erros == 2);
+        VERIFICAR(sintatico.erros[0].linha == 2);
+        VERIFICAR(strcmp(sintatico.erros[0].esperado, "expressao") == 0);
+        VERIFICAR(sintatico.erros[1].linha == 5);
+        VERIFICAR(strcmp(sintatico.erros[1].esperado, "operador declaravel") == 0);
+        VERIFICAR(sintatico.raiz->quantidade_filhos == 3);
+        classe_c = sintatico.raiz->filhos[0];
+        VERIFICAR(classe_c->tipo == NO_CLASSE && classe_c->recuperado);
+        construtor = classe_c->filhos[1];
+        VERIFICAR(construtor->tipo == NO_CONSTRUTOR && construtor->recuperado);
+        VERIFICAR(construtor->filhos[construtor->quantidade_filhos - 1]->tipo ==
+                  NO_INICIALIZADOR);
+        VERIFICAR(construtor->filhos[construtor->quantidade_filhos - 1]->recuperado);
+        getter = procurar_faixa(classe_c, NO_MEMBRO, inicio_ok,
+                                inicio_ok + strlen("int get ok => 1;"));
+        VERIFICAR(getter && !getter->recuperado);
+        VERIFICAR(texto_no(getter->filhos[1], malformados, "ok"));
+        classe_d = sintatico.raiz->filhos[1];
+        VERIFICAR(classe_d->tipo == NO_CLASSE && classe_d->recuperado);
+        inicio = (size_t)(strstr(malformados, "int operator ++(int n) => n;") - malformados);
+        op_invalido = procurar_faixa(classe_d, NO_OPERADOR, inicio,
+                                     inicio + strlen("int operator ++(int n) => n;"));
+        VERIFICAR(op_invalido && op_invalido->recuperado);
+        mixin_ok = procurar_faixa(sintatico.raiz, NO_MIXIN, inicio_mixin,
+                                  inicio_mixin + strlen(trecho_mixin));
+        VERIFICAR(mixin_ok && !mixin_ok->recuperado);
+        VERIFICAR(texto_no(mixin_ok->filhos[0], malformados, "M"));
+        liberar_resultado_sintatico(&sintatico);
+        VERIFICAR(!sintatico.raiz && !sintatico.erros && sintatico.quantidade_erros == 0);
+        liberar_resultado_lexico(&lexico);
+    }
+}
+
 static void verificar_recuperacao_entre_tipos(void) {
     const char *fonte =
         "class A { int x; mixin(); extension(); "
@@ -2956,6 +3215,7 @@ int main(int argc, char **argv) {
     verificar_familia("void f() { a += ; print(1); }", 0, NO_CHAMADA);
     verificar_diretiva_estruturada();
     verificar_membros_estruturados();
+    verificar_lacunas_matriz_membros();
     verificar_recuperacao_entre_tipos();
     verificar("", 1, 0, 0, 0);
     verificar("var n = .1__2e-3__4; void ok() {}", 1, 0, 1, 0);

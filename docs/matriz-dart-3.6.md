@@ -21,15 +21,15 @@ indica a cobertura correspondente na API pública em
 | `libraryNameBody`, `libraryAugmentImport`, `importSpecification`, `combinator`. Biblioteca e importação de augmentação, rejeição de combinador nessa forma | `augmentacao` | Testes de diretivas em `main` |
 | `configurableUri`, `configurationUri`, `uriTest`, `typeIdentifier`. URI condicional, prefixo e rejeição de identificador embutido como prefixo | `configuracao` | `verificar_diretiva_estruturada` e testes de prefixo em `main` |
 | `builtInIdentifier`, `identifier`, `topLevelDefinition`. Identificadores de diretiva usados como nomes de funções com e sem parâmetros de tipo | `identificadores` | Teste de funções chamadas `import`, `export` e `part` em `main` |
-| `classDeclaration`, `mixinClassModifiers`, `mixinApplicationClass`, `mixinApplication`. Classe com mixin, aplicação de mixin e combinação inválida de modificadores | `classes` | `verificar_membros_estruturados` e testes de modificadores em `main` |
-| `extensionDeclaration`, `extensionTypeDeclaration`, `representationDeclaration`. Extensão genérica, representação de um campo e rejeição de dois campos | `extensoes` | `verificar_membros_estruturados` e testes de extensões em `main` |
-| `mixinDeclaration`, `enumType`, `enumEntry`. Cláusulas `on` e `implements`, entrada simples ou com construtor nomeado e separador antes de membros | `misturas_enum` | `verificar_membros_estruturados` e testes de enum em `main` |
-| `constructorSignature`, `redirection`, `redirectingFactoryConstructorSignature`. Redirecionamentos generativo e de fábrica, rejeição de inicializador junto ao redirecionamento | `construtores` | `verificar_membros_estruturados` e testes de construtores em `main` |
-| `getterSignature`, `setterSignature`, `operatorSignature`, `operator`. Acessores, indexação e rejeição de sobrecarga de incremento | `membros` | `verificar_membros_estruturados` e testes de operadores em `main` |
+| `classDeclaration`, `mixinClassModifiers`, `mixinApplicationClass`, `mixinApplication`. Classe com mixin, aplicação de mixin e combinação inválida de modificadores | `classes` | [Matriz de membros](matriz-membros.md) |
+| `extensionDeclaration`, `extensionTypeDeclaration`, `representationDeclaration`. Extensão genérica, representação de um campo e rejeição de dois campos | `extensoes` | [Matriz de membros](matriz-membros.md) |
+| `mixinDeclaration`, `enumType`, `enumEntry`. Cláusulas `on` e `implements`, entrada simples ou com construtor nomeado e separador antes de membros | `misturas_enum` | [Matriz de membros](matriz-membros.md) |
+| `constructorSignature`, `redirection`, `redirectingFactoryConstructorSignature`. Redirecionamentos generativo e de fábrica, rejeição de inicializador junto ao redirecionamento | `construtores` | [Matriz de membros](matriz-membros.md) |
+| `getterSignature`, `setterSignature`, `operatorSignature`, `operator`. Acessores, indexação e rejeição de sobrecarga de incremento | `membros` | [Matriz de membros](matriz-membros.md) |
 | `typeAlias`, `recordType`, `functionType`, `namedParameterType`. Tipos de registro com campo nomeado e função genérica com parâmetro obrigatório nomeado | `tipos` | [Matriz de tipos](matriz-tipos.md) |
 | `normalFormalParameter`, `defaultFormalParameter`, `defaultNamedParameter`. Metadados, parâmetro posicional opcional com valor padrão e parâmetro nomeado obrigatório | `parametros` | Testes de parâmetros em `main` |
 | `functionFormalParameter`, `fieldFormalParameter`, `superFormalParameter`. Assinaturas genéricas anuláveis, forma de campo com `var` e rejeição de `final` em `super` | `formais_de_funcao` | Caso correspondente em `main` |
-| `initializers`, `initializerListEntry`, `fieldInitializer`, `assertion`. Chamada a `super.new`, atribuição a campo e asserção com vírgula final | `inicializadores` | Caso correspondente em `main` |
+| `initializers`, `initializerListEntry`, `fieldInitializer`, `assertion`. Chamada a `super.new`, atribuição a campo e asserção com vírgula final | `inicializadores` | [Matriz de membros](matriz-membros.md) |
 | `statement`, `forStatement`, `ifStatement`, `doStatement`. Rótulo, laço clássico, controle de fluxo, `if/else` e condição ausente | `comandos` | Testes de comandos e recuperação em `main` |
 | `tryStatement`, `onPart`, `catchPart`, `finallyPart`, `throwExpression`, `rethrowStatement`. Captura tipada, pilha, relançamento e recuperação de `try` incompleto | `excecoes` | Testes de comandos em `main` |
 | `switchStatementCase`, `switchStatementDefault`, `guardedPattern`. Guarda em padrão de lista, caso padrão e expressão de guarda ausente | `switch` | Testes de guardas e recuperação em `main` |
@@ -64,8 +64,8 @@ indica a cobertura correspondente na API pública em
 | `thisExpression`, `constructorTearoff`, `constructorInvocation`, `newExpression`. `this`, tear-off `.new` e instanciação genérica nomeada | `this_e_tearoff` | `verificar_this_e_tearoff` |
 | `nullAwareExpressionElement`, `nullAwareMapElement`, `ifElement`, `assertion`. Elemento nulo, `if` em coleção e `assert` com mensagem | `elemento_nulo_assert` | `verificar_coberturas_restantes` |
 | `awaitExpression`, `incrementOperator`, `unaryExpression`. `await` unário e incrementos prefixo/posfixo; literal após `++` é erro | `await_e_incremento` | `verificar_coberturas_restantes` |
-| `extensionDeclaration`, `operator`. Extensão anônima e operadores `~`, `-`, `[]` e `[]=` | `extensao_anonima_operadores` | `verificar_coberturas_restantes` |
-| `classModifiers`, `mixinClassModifiers`, `mixinApplication`. Modificadores de classe e aplicação com vários mixins e interfaces | `modificadores_de_classe` | `verificar_coberturas_restantes` |
+| `extensionDeclaration`, `operator`. Extensão anônima e operadores `~`, `-`, `[]` e `[]=` | `extensao_anonima_operadores` | [Matriz de membros](matriz-membros.md) |
+| `classModifiers`, `mixinClassModifiers`, `mixinApplication`. Modificadores de classe e aplicação com vários mixins e interfaces | `modificadores_de_classe` | [Matriz de membros](matriz-membros.md) |
 | `constantPattern`, `restPattern`, `nullCheckPattern`, `nullAssertPattern`. Constantes, resto tipificado e sufixos `?`/`!` | `padroes_constantes_e_resto` | `verificar_coberturas_restantes` |
 | `shiftOperator`, `compoundAssignmentOperator`. Deslocamento e atribuição `>>>`/`>>`, inclusive formas compactas | `deslocamento_separado` | `verificar_coberturas_restantes` |
 | `label`, `breakStatement`, `continueStatement`, `whileStatement`. Rótulos aninhados; `assert` com três argumentos é erro | `rotulos_e_assert` | `verificar_coberturas_restantes` |
@@ -128,8 +128,10 @@ reportado pelo lexer sem um segundo diagnóstico sintático.
 
 O [inventário de alternativas](matriz-alternativas-dart-3.6.md) associa cada
 alternativa com escolha `|` da gramática fixada a pelo menos um par
-válido/inválido da CLI acima, da [matriz de expressões](matriz-expressoes.md)
-ou da [matriz de tipos](matriz-tipos.md), executado pela suíte. Quando a AST é
+válido/inválido da CLI acima, da [matriz de expressões](matriz-expressoes.md),
+da [matriz de tipos](matriz-tipos.md), da
+[matriz de coleções](matriz-colecoes.md) ou da
+[matriz de membros](matriz-membros.md), executado pela suíte. Quando a AST é
 relevante, a coluna API da matriz indica a verificação correspondente. O
 comparador opcional com o parser do SDK amplia o corpus de expressões, sem
 substituir essa rastreabilidade.
