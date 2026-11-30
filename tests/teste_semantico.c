@@ -346,6 +346,106 @@ static void verificar_limite_parametro_tipo_nao_resolvido(void) {
     liberar_resultado_lexico(&lexico);
 }
 
+static void verificar_atribuicao_int_vs_bool_incompativel(void) {
+    const char *fonte = "void main() { int x = 1; x = true; }";
+    ResultadoLexico lexico;
+    ResultadoSintatico sintatico;
+    ResultadoSemantico semantico;
+    analisar_fonte(fonte, &lexico, &sintatico, &semantico);
+    VERIFICAR(!semantico.valido);
+    VERIFICAR(contem_erro(&semantico, "tipo_incompativel"));
+    liberar_resultado_semantico(&semantico);
+    liberar_resultado_sintatico(&sintatico);
+    liberar_resultado_lexico(&lexico);
+}
+
+static void verificar_atribuicao_var_vs_bool_compativel(void) {
+    const char *fonte = "void main() { var x = 1; x = true; }";
+    ResultadoLexico lexico;
+    ResultadoSintatico sintatico;
+    ResultadoSemantico semantico;
+    analisar_fonte(fonte, &lexico, &sintatico, &semantico);
+    VERIFICAR(semantico.valido);
+    VERIFICAR(!contem_erro(&semantico, "tipo_incompativel"));
+    VERIFICAR(simbolo_tem_tipo(&semantico, "x", "variavel", "dynamic"));
+    liberar_resultado_semantico(&semantico);
+    liberar_resultado_sintatico(&sintatico);
+    liberar_resultado_lexico(&lexico);
+}
+
+static void verificar_final_const_sem_anotacao_eh_dynamic(void) {
+    const char *fonte = "void main() { final x = 1; const y = 2; }";
+    ResultadoLexico lexico;
+    ResultadoSintatico sintatico;
+    ResultadoSemantico semantico;
+    analisar_fonte(fonte, &lexico, &sintatico, &semantico);
+    VERIFICAR(semantico.valido);
+    VERIFICAR(simbolo_tem_tipo(&semantico, "x", "variavel", "dynamic"));
+    VERIFICAR(simbolo_tem_tipo(&semantico, "y", "variavel", "dynamic"));
+    liberar_resultado_semantico(&semantico);
+    liberar_resultado_sintatico(&sintatico);
+    liberar_resultado_lexico(&lexico);
+}
+
+static void verificar_retorno_incompativel(void) {
+    const char *fonte = "int f() { return true; } void main() {}";
+    ResultadoLexico lexico;
+    ResultadoSintatico sintatico;
+    ResultadoSemantico semantico;
+    analisar_fonte(fonte, &lexico, &sintatico, &semantico);
+    VERIFICAR(!semantico.valido);
+    VERIFICAR(contem_erro(&semantico, "tipo_incompativel"));
+    liberar_resultado_semantico(&semantico);
+    liberar_resultado_sintatico(&sintatico);
+    liberar_resultado_lexico(&lexico);
+}
+
+static void verificar_argumento_incompativel(void) {
+    const char *fonte = "void g(int p) {} void main() { g(true); }";
+    ResultadoLexico lexico;
+    ResultadoSintatico sintatico;
+    ResultadoSemantico semantico;
+    analisar_fonte(fonte, &lexico, &sintatico, &semantico);
+    VERIFICAR(!semantico.valido);
+    VERIFICAR(contem_erro(&semantico, "tipo_incompativel"));
+    liberar_resultado_semantico(&semantico);
+    liberar_resultado_sintatico(&sintatico);
+    liberar_resultado_lexico(&lexico);
+}
+
+static void verificar_dynamic_compativel_nos_dois_sentidos(void) {
+    const char *fonte =
+        "void main() {\n"
+        "  dynamic a = 1;\n"
+        "  int b = a;\n"
+        "  a = true;\n"
+        "  void h(dynamic p) {}\n"
+        "  h(1);\n"
+        "}\n";
+    ResultadoLexico lexico;
+    ResultadoSintatico sintatico;
+    ResultadoSemantico semantico;
+    analisar_fonte(fonte, &lexico, &sintatico, &semantico);
+    VERIFICAR(semantico.valido);
+    VERIFICAR(!contem_erro(&semantico, "tipo_incompativel"));
+    liberar_resultado_semantico(&semantico);
+    liberar_resultado_sintatico(&sintatico);
+    liberar_resultado_lexico(&lexico);
+}
+
+static void verificar_sem_subtipagem_int_para_num(void) {
+    const char *fonte = "void f(num p) {} void main() { f(1); }";
+    ResultadoLexico lexico;
+    ResultadoSintatico sintatico;
+    ResultadoSemantico semantico;
+    analisar_fonte(fonte, &lexico, &sintatico, &semantico);
+    VERIFICAR(!semantico.valido);
+    VERIFICAR(contem_erro(&semantico, "tipo_incompativel"));
+    liberar_resultado_semantico(&semantico);
+    liberar_resultado_sintatico(&sintatico);
+    liberar_resultado_lexico(&lexico);
+}
+
 int main(void) {
     verificar_main_valido();
     verificar_ambiente_embutido();
@@ -364,6 +464,13 @@ int main(void) {
     verificar_var_sem_anotacao_eh_dynamic();
     verificar_parametro_com_tipo_anotado();
     verificar_limite_parametro_tipo_nao_resolvido();
+    verificar_atribuicao_int_vs_bool_incompativel();
+    verificar_atribuicao_var_vs_bool_compativel();
+    verificar_final_const_sem_anotacao_eh_dynamic();
+    verificar_retorno_incompativel();
+    verificar_argumento_incompativel();
+    verificar_dynamic_compativel_nos_dois_sentidos();
+    verificar_sem_subtipagem_int_para_num();
     puts("API semantica: OK");
     return 0;
 }

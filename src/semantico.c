@@ -16,6 +16,13 @@ typedef struct {
 } Escopo;
 
 typedef struct {
+    size_t indice_simbolo;
+    char **tipos;
+    size_t quantidade;
+    size_t capacidade;
+} AssinaturaParams;
+
+typedef struct {
     const unsigned char *entrada;
     size_t tamanho;
     ResultadoSemantico *resultado;
@@ -23,6 +30,11 @@ typedef struct {
     size_t profundidade;
     size_t capacidade_pilha;
     int falhou_memoria;
+    const char *tipo_retorno_atual;
+    AssinaturaParams *assinaturas;
+    size_t quantidade_assinaturas;
+    size_t capacidade_assinaturas;
+    size_t assinatura_atual;
 } Analise;
 
 static void zerar(ResultadoSemantico *resultado) {
@@ -135,6 +147,173 @@ static void liberar_pilha(Analise *a) {
     free(a->pilha);
     a->pilha = NULL;
     a->capacidade_pilha = 0;
+}
+
+static void liberar_assinaturas(Analise *a) {
+    size_t i, j;
+    for (i = 0; i < a->quantidade_assinaturas; ++i) {
+        AssinaturaParams *sig = &a->assinaturas[i];
+        for (j = 0; j < sig->quantidade; ++j) free(sig->tipos[j]);
+        free(sig->tipos);
+    }
+    free(a->assinaturas);
+    a->assinaturas = NULL;
+    a->quantidade_assinaturas = 0;
+    a->capacidade_assinaturas = 0;
+    a->assinatura_atual = (size_t)-1;
+}
+
+static int iniciar_assinatura(Analise *a, size_t indice_simbolo) {
+    AssinaturaParams *novo;
+    if (a->falhou_memoria) return 0;
+    if (a->quantidade_assinaturas == a->capacidade_assinaturas) {
+        size_t nova = a->capacidade_assinaturas ? a->capacidade_assinaturas * 2 : 4;
+        AssinaturaParams *lista =
+            realloc(a->assinaturas, nova * sizeof *lista);
+        if (!lista) {
+            a->falhou_memoria = 1;
+            return 0;
+        }
+        a->assinaturas = lista;
+        a->capacidade_assinaturas = nova;
+    }
+    novo = &a->assinaturas[a->quantidade_assinaturas];
+    novo->indice_simbolo = indice_simbolo;
+    novo->tipos = NULL;
+    novo->quantidade = 0;
+    novo->capacidade = 0;
+    a->assinatura_atual = a->quantidade_assinaturas++;
+    return 1;
+}
+
+static int acrescentar_tipo_parametro(Analise *a, const char *tipo) {
+    AssinaturaParams *sig;
+    char *copia;
+    char **lista;
+    if (a->falhou_memoria || a->assinatura_atual == (size_t)-1) return 0;
+    sig = &a->assinaturas[a->assinatura_atual];
+    copia = malloc(strlen(tipo ? tipo : "dynamic") + 1);
+    if (!copia) {
+        a->falhou_memoria = 1;
+        return 0;
+    }
+    memcpy(copia, tipo ? tipo : "dynamic", strlen(tipo ? tipo : "dynamic") + 1);
+    if (sig->quantidade == sig->capacidade) {
+        size_t nova = sig->capacidade ? sig->capacidade * 2 : 4;
+        lista = realloc(sig->tipos, nova * sizeof *lista);
+        if (!lista) {
+            free(copia);
+            a->falhou_memoria = 1;
+            return 0;
+        }
+        sig->tipos = lista;
+        sig->capacidade = nova;
+    }
+    sig->tipos[sig->quantidade++] = copia;
+    return 1;
+}
+
+static const EntradaSimbolo *buscar_nome(const Analise *a, size_t inicio,
+                                        size_t tamanho);
+
+static int tipos_compativeis(const char *destino, const char *origem) {
+    if (!destino || !origem) return 1;
+    if (strcmp(destino, "dynamic") == 0 || strcmp(origem, "dynamic") == 0)
+        return 1;
+    return strcmp(destino, origem) == 0;
+}
+
+static void reportar_tipo_incompativel(Analise *a, const NoSintatico *no) {
+    size_t tamanho = no->fim > no->inicio ? no->fim - no->inicio : 0;
+    acrescentar_erro(a, no->linha, no->inicio, tamanho,
+                     "tipo_incompativel", "Tipos incompativeis");
+}
+
+static void verificar_compatibilidade(Analise *a, const char *destino,
+                                      const char *origem,
+                                      const NoSintatico *local) {
+    if (!destino || !origem || !local) return;
+    if (tipos_compativeis(destino, origem)) return;
+    reportar_tipo_incompativel(a, local);
+}
+
+static int literal_eh_bool(const Analise *a, const NoSintatico *no) {
+    size_t n = no->fim - no->inicio;
+    return (n == 4 && memcmp(a->entrada + no->inicio, "true", 4) == 0) ||
+           (n == 5 && memcmp(a->entrada + no->inicio, "false", 5) == 0);
+}
+
+static int literal_eh_null(const Analise *a, const NoSintatico *no) {
+    size_t n = no->fim - no->inicio;
+    return n == 4 && memcmp(a->entrada + no->inicio, "null", 4) == 0;
+}
+
+static int literal_eh_numero(const Analise *a, const NoSintatico *no) {
+    size_t i;
+    if (no->fim <= no->inicio) return 0;
+    for (i = no->inicio; i < no->fim; ++i) {
+        unsigned char c = a->entrada[i];
+        if ((c >= '0' && c <= '9') || c == '.' || c == 'e' || c == 'E' ||
+            c == 'x' || c == 'X' || c == 'b' || c == 'B' ||
+            (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F') ||
+            c == '_' || c == '-' || c == '+')
+            continue;
+        return 0;
+    }
+    return 1;
+}
+
+static int literal_parece_double(const Analise *a, const NoSintatico *no) {
+    size_t i;
+    for (i = no->inicio; i < no->fim; ++i) {
+        unsigned char c = a->entrada[i];
+        if (c == '.' || c == 'e' || c == 'E') return 1;
+    }
+    return 0;
+}
+
+/* Devolve tipo resolvido da expressao (heap) ou NULL se desconhecido.
+   O chamador deve liberar. */
+static char *tipo_de_expressao(Analise *a, const NoSintatico *no) {
+    const EntradaSimbolo *simbolo;
+    char *tipo;
+    if (!no || a->falhou_memoria) return NULL;
+    if (no->tipo == NO_NOME) {
+        simbolo = buscar_nome(a, no->inicio, no->fim - no->inicio);
+        if (!simbolo || !simbolo->tipo) return NULL;
+        tipo = malloc(strlen(simbolo->tipo) + 1);
+        if (!tipo) {
+            a->falhou_memoria = 1;
+            return NULL;
+        }
+        memcpy(tipo, simbolo->tipo, strlen(simbolo->tipo) + 1);
+        return tipo;
+    }
+    if (no->tipo == NO_LITERAL) {
+        const char *nome;
+        if (literal_eh_bool(a, no)) nome = "bool";
+        else if (literal_eh_null(a, no)) nome = "Null";
+        else if (literal_eh_numero(a, no))
+            nome = literal_parece_double(a, no) ? "double" : "int";
+        else return NULL;
+        tipo = malloc(strlen(nome) + 1);
+        if (!tipo) {
+            a->falhou_memoria = 1;
+            return NULL;
+        }
+        memcpy(tipo, nome, strlen(nome) + 1);
+        return tipo;
+    }
+    if (no->tipo == NO_STRING) {
+        tipo = malloc(7);
+        if (!tipo) {
+            a->falhou_memoria = 1;
+            return NULL;
+        }
+        memcpy(tipo, "String", 7);
+        return tipo;
+    }
+    return NULL;
 }
 
 static int nomes_iguais(const Analise *a, size_t inicio, size_t tamanho,
@@ -401,11 +580,129 @@ static void reportar_nao_declarado(Analise *a, const NoSintatico *nome) {
                      "nao_declarado", "Nome nao declarado");
 }
 
+static void checar_atribuicao(Analise *a, const NoSintatico *no) {
+    char *tipo_esq;
+    char *tipo_dir;
+    if (!no || no->quantidade_filhos < 2) return;
+    /* Membro/acesso: A2 nao checa seletor; so resolve usos. */
+    if (no->filhos[0]->tipo != NO_NOME) {
+        percorrer_uso(a, no->filhos[0]);
+        percorrer_uso(a, no->filhos[1]);
+        return;
+    }
+    percorrer_uso(a, no->filhos[0]);
+    percorrer_uso(a, no->filhos[1]);
+    tipo_esq = tipo_de_expressao(a, no->filhos[0]);
+    tipo_dir = tipo_de_expressao(a, no->filhos[1]);
+    verificar_compatibilidade(a, tipo_esq, tipo_dir, no);
+    free(tipo_esq);
+    free(tipo_dir);
+}
+
+static void checar_retorno(Analise *a, const NoSintatico *no) {
+    char *tipo_expr;
+    size_t i;
+    const NoSintatico *expr = NULL;
+    for (i = 0; i < no->quantidade_filhos; ++i) {
+        if (no->filhos[i]->tipo != NO_ANOTACAO) {
+            expr = no->filhos[i];
+            break;
+        }
+    }
+    if (!expr) return;
+    percorrer_uso(a, expr);
+    if (!a->tipo_retorno_atual) return;
+    tipo_expr = tipo_de_expressao(a, expr);
+    verificar_compatibilidade(a, a->tipo_retorno_atual, tipo_expr, no);
+    free(tipo_expr);
+}
+
+static size_t indice_simbolo_de_nome(const Analise *a, size_t inicio,
+                                    size_t tamanho) {
+    const EntradaSimbolo *e = buscar_nome(a, inicio, tamanho);
+    if (!e) return (size_t)-1;
+    return (size_t)(e - a->resultado->simbolos);
+}
+
+static size_t indice_assinatura_de_simbolo(const Analise *a, size_t indice) {
+    size_t i;
+    if (indice == (size_t)-1) return (size_t)-1;
+    for (i = 0; i < a->quantidade_assinaturas; ++i) {
+        if (a->assinaturas[i].indice_simbolo == indice) return i;
+    }
+    return (size_t)-1;
+}
+
+static void checar_chamada(Analise *a, const NoSintatico *no) {
+    size_t i;
+    size_t indice_sig;
+    const NoSintatico *callee = NULL;
+    const NoSintatico *args = NULL;
+    const AssinaturaParams *sig;
+    size_t pos = 0;
+    if (!no || !no->quantidade_filhos) return;
+    callee = no->filhos[0];
+    if (no->quantidade_filhos > 1 && no->filhos[1]->tipo == NO_PARAMETRO)
+        args = no->filhos[1];
+    /* Chamada de membro/seletor: A2 nao checa arity/tipos de membro. */
+    if (!callee || callee->tipo != NO_NOME) {
+        for (i = 0; i < no->quantidade_filhos; ++i) {
+            if (i == 0 && callee && callee->tipo == NO_ACESSO) {
+                percorrer_uso(a, callee);
+                continue;
+            }
+            percorrer_uso(a, no->filhos[i]);
+        }
+        return;
+    }
+    percorrer_uso(a, callee);
+    indice_sig = indice_assinatura_de_simbolo(
+        a, indice_simbolo_de_nome(a, callee->inicio,
+                                 callee->fim - callee->inicio));
+    if (!args) return;
+    if (indice_sig == (size_t)-1) {
+        percorrer_uso(a, args);
+        return;
+    }
+    sig = &a->assinaturas[indice_sig];
+    for (i = 0; i < args->quantidade_filhos; ++i) {
+        const NoSintatico *arg = args->filhos[i];
+        const NoSintatico *valor = arg;
+        char *tipo_arg;
+        int nomeado = 0;
+        if (arg->tipo == NO_PARAMETRO) {
+            /* Argumento nomeado: resolve usos, mas nao casa tipo por posicao. */
+            nomeado = 1;
+            if (arg->quantidade_filhos >= 2) valor = arg->filhos[1];
+            else if (arg->quantidade_filhos == 1) valor = arg->filhos[0];
+        }
+        percorrer_uso(a, valor);
+        if (!nomeado && pos < sig->quantidade) {
+            tipo_arg = tipo_de_expressao(a, valor);
+            verificar_compatibilidade(a, sig->tipos[pos], tipo_arg, valor);
+            free(tipo_arg);
+            ++pos;
+        }
+    }
+}
+
 static void percorrer_uso(Analise *a, const NoSintatico *no) {
     size_t i;
     if (!no || a->falhou_memoria) return;
     if (no->tipo == NO_NOME) {
         reportar_nao_declarado(a, no);
+        return;
+    }
+    if (no->tipo == NO_ATRIBUICAO) {
+        checar_atribuicao(a, no);
+        return;
+    }
+    if (no->tipo == NO_RETORNO) {
+        checar_retorno(a, no);
+        return;
+    }
+    if (no->tipo == NO_CHAMADA) {
+        checar_chamada(a, no);
         return;
     }
     if (no->tipo == NO_ACESSO) {
@@ -487,8 +784,9 @@ static void declarar_parametro(Analise *a, const NoSintatico *param) {
     for (i = 0; i < param->quantidade_filhos; ++i) {
         const NoSintatico *filho = param->filhos[i];
         if (filho->tipo == NO_NOME) {
-            declarar(a, filho, "parametro",
-                     texto_tipo ? texto_tipo : "dynamic");
+            const char *tipo_bind = texto_tipo ? texto_tipo : "dynamic";
+            declarar(a, filho, "parametro", tipo_bind);
+            acrescentar_tipo_parametro(a, tipo_bind);
             free(texto_tipo);
             return;
         }
@@ -532,6 +830,9 @@ static void percorrer_funcao_ou_membro(Analise *a, const NoSintatico *no) {
     const NoSintatico *tipo_params = NULL;
     const NoSintatico *params = NULL;
     const char *categoria;
+    const char *retorno_anterior = a->tipo_retorno_atual;
+    size_t assinatura_anterior = a->assinatura_atual;
+    char *texto_retorno = NULL;
     size_t i;
     size_t indice_funcao = (size_t)-1;
     int apos_nome = 0;
@@ -567,20 +868,28 @@ static void percorrer_funcao_ou_membro(Analise *a, const NoSintatico *no) {
         }
     }
 
+    if (indice_funcao != (size_t)-1) {
+        if (!iniciar_assinatura(a, indice_funcao)) return;
+    }
+
     if (!empilhar(a)) return;
     if (tipo_params) declarar_parametros_tipo(a, tipo_params);
     if (tipo_retorno && indice_funcao != (size_t)-1) {
-        char *texto = resolver_e_texto_tipo(a, tipo_retorno);
-        if (texto) {
-            definir_tipo_simbolo(a, indice_funcao, texto);
-            free(texto);
+        texto_retorno = resolver_e_texto_tipo(a, tipo_retorno);
+        if (texto_retorno) {
+            definir_tipo_simbolo(a, indice_funcao, texto_retorno);
+            a->tipo_retorno_atual = texto_retorno;
         }
     } else if (!tipo_retorno && indice_funcao != (size_t)-1) {
         definir_tipo_simbolo(a, indice_funcao, "dynamic");
+        a->tipo_retorno_atual = "dynamic";
     }
     if (params) {
         if (!empilhar(a)) {
             desempilhar(a);
+            a->tipo_retorno_atual = retorno_anterior;
+            a->assinatura_atual = assinatura_anterior;
+            free(texto_retorno);
             return;
         }
         declarar_lista_parametros(a, params);
@@ -602,14 +911,38 @@ static void percorrer_funcao_ou_membro(Analise *a, const NoSintatico *no) {
         percorrer_corpo_apos_assinatura(a, no, nome, tipo_params, params);
     }
     desempilhar(a);
+    a->tipo_retorno_atual = retorno_anterior;
+    a->assinatura_atual = assinatura_anterior;
+    free(texto_retorno);
+}
+
+static int faixa_contem_igual(const Analise *a, size_t inicio, size_t fim) {
+    size_t i;
+    for (i = inicio; i < fim; ++i) {
+        if (a->entrada[i] == '=') return 1;
+    }
+    return 0;
+}
+
+static void checar_inicializador(Analise *a, const char *tipo_destino,
+                                 const NoSintatico *expr) {
+    char *tipo_orig;
+    percorrer_uso(a, expr);
+    tipo_orig = tipo_de_expressao(a, expr);
+    verificar_compatibilidade(a, tipo_destino, tipo_orig, expr);
+    free(tipo_orig);
 }
 
 static void percorrer_variavel(Analise *a, const NoSintatico *no,
                                const char *categoria) {
     size_t i;
     const NoSintatico *tipo = NULL;
+    const NoSintatico *ultimo_nome = NULL;
     char *texto_tipo = NULL;
+    const char *tipo_destino = NULL;
     int viu_tipo = 0;
+    /* apos_declarador: o proximo filho pode ser inicializador desse nome. */
+    int apos_declarador = 0;
     for (i = 0; i < no->quantidade_filhos; ++i) {
         const NoSintatico *filho = no->filhos[i];
         if (filho->tipo == NO_ANOTACAO) continue;
@@ -621,15 +954,30 @@ static void percorrer_variavel(Analise *a, const NoSintatico *no,
                 free(texto_tipo);
                 return;
             }
-            continue;
-        }
-        if (filho->tipo == NO_NOME) {
-            declarar(a, filho, categoria,
-                     texto_tipo ? texto_tipo : "dynamic");
+            tipo_destino = texto_tipo;
             continue;
         }
         if (filho->tipo == NO_PADRAO) continue;
-        percorrer_uso(a, filho);
+        if (filho->tipo == NO_NOME) {
+            int eh_declarador = 1;
+            if (apos_declarador && ultimo_nome &&
+                faixa_contem_igual(a, ultimo_nome->fim, filho->inicio))
+                eh_declarador = 0;
+            if (eh_declarador) {
+                tipo_destino = texto_tipo ? texto_tipo : "dynamic";
+                declarar(a, filho, categoria, tipo_destino);
+                ultimo_nome = filho;
+                apos_declarador = 1;
+            } else {
+                checar_inicializador(a, tipo_destino, filho);
+                apos_declarador = 0;
+                ultimo_nome = filho;
+            }
+            continue;
+        }
+        checar_inicializador(a, tipo_destino, filho);
+        apos_declarador = 0;
+        ultimo_nome = filho;
     }
     free(texto_tipo);
 }
@@ -805,13 +1153,20 @@ int analisar_semantico(const unsigned char *entrada, size_t tamanho,
     analise.profundidade = 0;
     analise.capacidade_pilha = 0;
     analise.falhou_memoria = 0;
+    analise.tipo_retorno_atual = NULL;
+    analise.assinaturas = NULL;
+    analise.quantidade_assinaturas = 0;
+    analise.capacidade_assinaturas = 0;
+    analise.assinatura_atual = (size_t)-1;
 
     if (!empilhar(&analise)) {
+        liberar_assinaturas(&analise);
         liberar_pilha(&analise);
         liberar_resultado_semantico(resultado);
         return 0;
     }
     percorrer(&analise, sintatico->raiz);
+    liberar_assinaturas(&analise);
     liberar_pilha(&analise);
     if (analise.falhou_memoria) {
         liberar_resultado_semantico(resultado);
