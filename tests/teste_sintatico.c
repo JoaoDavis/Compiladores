@@ -2580,6 +2580,243 @@ static void verificar_lacunas_matriz_comandos(void) {
     verificar_familia("void f() { if (ok) else return; }", 0, NO_RETORNO);
 }
 
+static void verificar_lacunas_matriz_padroes(void) {
+    const char *fonte =
+        "void f() {\n"
+        "var (x, y) = v;\n"
+        "final [a, b, ...var rest] = pares;\n"
+        "[x, y] = v;\n"
+        "{1: x, ...} = dados;\n"
+        "Point(x: a, b) = value;\n"
+        "if (v case int n when n > 0) f();\n"
+        "for (@m var (p, q) in xs) break;\n"
+        "switch (v) {\n"
+        "case == 0: break;\n"
+        "case [var x] when x > 0: break;\n"
+        "case C(:var f): break;\n"
+        "default: ;\n"
+        "}\n"
+        "var r = switch (v) {\n"
+        "true => 1,\n"
+        "x as T? => x,\n"
+        "y? => y,\n"
+        "z! => z,\n"
+        "> 0 && < 10 => 2,\n"
+        "== 1 || == 2 => 4,\n"
+        "_ when ok => 3,\n"
+        "};\n"
+        "return;\n"
+        "}\n";
+    ResultadoLexico lexico;
+    ResultadoSintatico sintatico;
+    const NoSintatico *no, *selecao, *guarda, *atribuicao;
+    size_t inicio;
+    const char *trecho;
+
+    VERIFICAR(analisar_lexico((const unsigned char *)fonte, strlen(fonte), &lexico));
+    VERIFICAR(analisar_sintatico((const unsigned char *)fonte, strlen(fonte),
+                                &lexico, &sintatico));
+    VERIFICAR(sintatico.valido && sintatico.quantidade_erros == 0);
+
+    trecho = "var (x, y) = v;";
+    inicio = (size_t)(strstr(fonte, trecho) - fonte);
+    no = procurar_faixa(sintatico.raiz, NO_VARIAVEL, inicio, inicio + strlen(trecho));
+    VERIFICAR(no && no->quantidade_filhos == 2);
+    VERIFICAR(no->filhos[0]->tipo == NO_PADRAO);
+    VERIFICAR(no->filhos[0]->quantidade_filhos == 2);
+    VERIFICAR(no->filhos[0]->filhos[0]->tipo == NO_PADRAO);
+    VERIFICAR(texto_no(no->filhos[0]->filhos[0]->filhos[0], fonte, "x"));
+    VERIFICAR(texto_no(no->filhos[1], fonte, "v"));
+
+    trecho = "final [a, b, ...var rest] = pares;";
+    inicio = (size_t)(strstr(fonte, trecho) - fonte);
+    no = procurar_faixa(sintatico.raiz, NO_VARIAVEL, inicio, inicio + strlen(trecho));
+    VERIFICAR(no && no->filhos[0]->tipo == NO_PADRAO);
+    VERIFICAR(no->filhos[0]->quantidade_filhos == 3);
+    VERIFICAR(texto_no(no->filhos[0]->filhos[2]->filhos[0], fonte, "rest"));
+    trecho = "var rest";
+    inicio = (size_t)(strstr(fonte, "...var rest") - fonte) + 3;
+    VERIFICAR(procurar_faixa(sintatico.raiz, NO_PADRAO, inicio, inicio + strlen(trecho)));
+
+    trecho = "[x, y] = v";
+    inicio = (size_t)(strstr(fonte, trecho) - fonte);
+    atribuicao = procurar_faixa(sintatico.raiz, NO_ATRIBUICAO, inicio, inicio + strlen(trecho));
+    VERIFICAR(atribuicao && atribuicao->quantidade_filhos == 2);
+    VERIFICAR(atribuicao->filhos[0]->tipo == NO_PADRAO);
+    VERIFICAR(atribuicao->filhos[0]->tipo != NO_COLECAO);
+    VERIFICAR(atribuicao->operador_fim - atribuicao->operador_inicio == 1);
+
+    trecho = "{1: x, ...} = dados";
+    inicio = (size_t)(strstr(fonte, trecho) - fonte);
+    atribuicao = procurar_faixa(sintatico.raiz, NO_ATRIBUICAO, inicio, inicio + strlen(trecho));
+    VERIFICAR(atribuicao && atribuicao->filhos[0]->tipo == NO_PADRAO);
+
+    trecho = "Point(x: a, b) = value";
+    inicio = (size_t)(strstr(fonte, trecho) - fonte);
+    atribuicao = procurar_faixa(sintatico.raiz, NO_ATRIBUICAO, inicio, inicio + strlen(trecho));
+    VERIFICAR(atribuicao && atribuicao->filhos[0]->tipo == NO_PADRAO);
+    VERIFICAR(contem_tipo(atribuicao->filhos[0], NO_TIPO));
+    VERIFICAR(texto_no(atribuicao->filhos[0]->filhos[0]->filhos[0], fonte, "Point"));
+
+    trecho = "if (v case int n when n > 0) f();";
+    inicio = (size_t)(strstr(fonte, trecho) - fonte);
+    no = procurar_faixa(sintatico.raiz, NO_IF, inicio, inicio + strlen(trecho));
+    VERIFICAR(no && no->quantidade_filhos == 4);
+    VERIFICAR(no->filhos[1]->tipo == NO_PADRAO);
+    VERIFICAR(no->filhos[2]->tipo == NO_GUARDA);
+    VERIFICAR(no->filhos[2]->operador_fim - no->filhos[2]->operador_inicio == 4);
+    VERIFICAR(memcmp(fonte + no->filhos[2]->operador_inicio, "when", 4) == 0);
+    VERIFICAR(no->filhos[2]->quantidade_filhos == 1);
+    VERIFICAR(no->filhos[2]->filhos[0]->tipo == NO_OPERACAO);
+
+    trecho = "for (@m var (p, q) in xs) break;";
+    inicio = (size_t)(strstr(fonte, trecho) - fonte);
+    no = procurar_faixa(sintatico.raiz, NO_FOR, inicio, inicio + strlen(trecho));
+    VERIFICAR(no && no->quantidade_filhos == 3);
+    VERIFICAR(no->filhos[0]->tipo == NO_VARIAVEL);
+    VERIFICAR(contem_tipo(no->filhos[0], NO_ANOTACAO));
+    VERIFICAR(contem_tipo(no->filhos[0], NO_PADRAO));
+
+    trecho = "switch (v) {\n"
+             "case == 0: break;\n"
+             "case [var x] when x > 0: break;\n"
+             "case C(:var f): break;\n"
+             "default: ;\n"
+             "}";
+    inicio = (size_t)(strstr(fonte, "switch (v) {") - fonte);
+    selecao = procurar_faixa(sintatico.raiz, NO_SWITCH, inicio, inicio + strlen(trecho));
+    VERIFICAR(selecao && selecao->quantidade_filhos == 5);
+    VERIFICAR(selecao->filhos[1]->tipo == NO_CASE);
+    VERIFICAR(selecao->filhos[1]->filhos[0]->tipo == NO_PADRAO);
+    VERIFICAR(selecao->filhos[1]->filhos[0]->operador_fim -
+              selecao->filhos[1]->filhos[0]->operador_inicio == 2);
+    VERIFICAR(selecao->filhos[2]->tipo == NO_CASE);
+    VERIFICAR(contem_tipo(selecao->filhos[2], NO_GUARDA));
+    VERIFICAR(selecao->filhos[3]->tipo == NO_CASE);
+    VERIFICAR(contem_tipo(selecao->filhos[3], NO_PADRAO));
+    VERIFICAR(selecao->filhos[4]->tipo == NO_CASE);
+
+    trecho = "x as T?";
+    inicio = (size_t)(strstr(fonte, trecho) - fonte);
+    no = procurar_faixa(sintatico.raiz, NO_PADRAO, inicio, inicio + strlen(trecho));
+    VERIFICAR(no && no->quantidade_filhos == 2);
+    VERIFICAR(no->operador_fim - no->operador_inicio == 2);
+    VERIFICAR(memcmp(fonte + no->operador_inicio, "as", 2) == 0);
+    VERIFICAR(no->filhos[0]->tipo == NO_NOME && no->filhos[1]->tipo == NO_TIPO);
+
+    trecho = "y?";
+    inicio = (size_t)(strstr(fonte, "y? => y") - fonte);
+    no = procurar_faixa(sintatico.raiz, NO_PADRAO, inicio, inicio + 2);
+    VERIFICAR(no && no->operador_fim - no->operador_inicio == 1);
+    VERIFICAR(fonte[no->operador_inicio] == '?');
+
+    trecho = "z!";
+    inicio = (size_t)(strstr(fonte, "z! => z") - fonte);
+    no = procurar_faixa(sintatico.raiz, NO_PADRAO, inicio, inicio + 2);
+    VERIFICAR(no && no->operador_fim - no->operador_inicio == 1);
+    VERIFICAR(fonte[no->operador_inicio] == '!');
+
+    trecho = "> 0 && < 10";
+    inicio = (size_t)(strstr(fonte, trecho) - fonte);
+    no = procurar_faixa(sintatico.raiz, NO_PADRAO, inicio, inicio + strlen(trecho));
+    VERIFICAR(no && no->quantidade_filhos == 2);
+    VERIFICAR(no->operador_fim - no->operador_inicio == 2);
+    VERIFICAR(memcmp(fonte + no->operador_inicio, "&&", 2) == 0);
+    VERIFICAR(no->filhos[0]->tipo == NO_PADRAO && no->filhos[1]->tipo == NO_PADRAO);
+
+    trecho = "== 1 || == 2";
+    inicio = (size_t)(strstr(fonte, trecho) - fonte);
+    no = procurar_faixa(sintatico.raiz, NO_PADRAO, inicio, inicio + strlen(trecho));
+    VERIFICAR(no && no->quantidade_filhos == 2);
+    VERIFICAR(no->operador_fim - no->operador_inicio == 2);
+    VERIFICAR(memcmp(fonte + no->operador_inicio, "||", 2) == 0);
+    VERIFICAR(no->filhos[0]->tipo == NO_PADRAO && no->filhos[1]->tipo == NO_PADRAO);
+
+    trecho = "var r = switch (v) {\n"
+             "true => 1,\n"
+             "x as T? => x,\n"
+             "y? => y,\n"
+             "z! => z,\n"
+             "> 0 && < 10 => 2,\n"
+             "== 1 || == 2 => 4,\n"
+             "_ when ok => 3,\n"
+             "};";
+    inicio = (size_t)(strstr(fonte, trecho) - fonte);
+    no = procurar_faixa(sintatico.raiz, NO_VARIAVEL, inicio, inicio + strlen(trecho));
+    VERIFICAR(no && no->filhos[1]->tipo == NO_SWITCH);
+    VERIFICAR(no->filhos[1]->quantidade_filhos == 8);
+
+    trecho = "_ when ok => 3";
+    inicio = (size_t)(strstr(fonte, trecho) - fonte);
+    no = procurar_faixa(sintatico.raiz, NO_CASE, inicio, inicio + strlen(trecho));
+    VERIFICAR(no && no->quantidade_filhos == 3);
+    VERIFICAR(no->filhos[0]->tipo == NO_PADRAO);
+    guarda = no->filhos[1];
+    VERIFICAR(guarda->tipo == NO_GUARDA);
+    VERIFICAR(guarda->operador_fim - guarda->operador_inicio == 4);
+    VERIFICAR(texto_no(guarda->filhos[0], fonte, "ok"));
+    VERIFICAR(texto_no(no->filhos[2], fonte, "3"));
+
+    trecho = "return;";
+    inicio = (size_t)(strstr(fonte, trecho) - fonte);
+    VERIFICAR(procurar_faixa(sintatico.raiz, NO_RETORNO, inicio, inicio + strlen(trecho)));
+
+    liberar_resultado_sintatico(&sintatico);
+    liberar_resultado_lexico(&lexico);
+
+    {
+        const char *malformados =
+            "void f() {\n"
+            "switch (v) {\n"
+            "case [var x] when : break;\n"
+            "case 2: break;\n"
+            "default: ;\n"
+            "}\n"
+            "var y = switch (v) {\n"
+            "_ 1,\n"
+            "_ when ok => g()\n"
+            "};\n"
+            "[a, b] += v;\n"
+            "return;\n"
+            "}\n";
+        const char *caso_ok = strstr(malformados, "case 2: break;");
+        const char *braço_ok = strstr(malformados, "_ when ok => g()");
+        const char *ret_txt = strstr(malformados, "return;");
+        const NoSintatico *caso, *braço, *ret;
+        VERIFICAR(analisar_lexico((const unsigned char *)malformados, strlen(malformados),
+                                  &lexico));
+        VERIFICAR(analisar_sintatico((const unsigned char *)malformados, strlen(malformados),
+                                    &lexico, &sintatico));
+        VERIFICAR(!sintatico.valido && sintatico.quantidade_erros >= 3);
+        VERIFICAR(sintatico.raiz->recuperado);
+        caso = procurar_faixa(sintatico.raiz, NO_CASE,
+                              (size_t)(caso_ok - malformados),
+                              (size_t)(caso_ok - malformados) + strlen("case 2: break;"));
+        VERIFICAR(caso && !caso->recuperado);
+        VERIFICAR(caso->filhos[0]->tipo == NO_PADRAO);
+        braço = procurar_faixa(sintatico.raiz, NO_CASE,
+                               (size_t)(braço_ok - malformados),
+                               (size_t)(braço_ok - malformados) + strlen("_ when ok => g()"));
+        VERIFICAR(braço && !braço->recuperado);
+        VERIFICAR(contem_tipo(braço, NO_GUARDA));
+        VERIFICAR(contem_tipo(braço, NO_CHAMADA));
+        ret = procurar_faixa(sintatico.raiz, NO_RETORNO,
+                             (size_t)(ret_txt - malformados),
+                             (size_t)(ret_txt - malformados) + strlen("return;"));
+        VERIFICAR(ret && !ret->recuperado);
+        liberar_resultado_sintatico(&sintatico);
+        liberar_resultado_lexico(&lexico);
+    }
+
+    verificar_familia("void f() { var (x, y) = v; [x, y] = v; if (v case C(:var x)) f(); }",
+                      1, NO_PADRAO);
+    verificar_familia("void f() { [x, y] += v; }", 0, NO_COMANDO);
+    verificar_familia("void f() { switch (v) { case [var x] when : break; } }",
+                      0, NO_GUARDA);
+    verificar_familia("void f() { var (a &&) = v; return; }", 0, NO_RETORNO);
+    verificar_familia("void f() { for (var x = y in xs) {} return; }", 0, NO_RETORNO);
+}
+
 static void verificar_contextos_de_padroes(void) {
     verificar_familia("var [x] = value;", 0, NO_PADRAO);
     verificar_familia("void f() { late final [x] = value; }", 0, NO_PADRAO);
@@ -3010,6 +3247,7 @@ int main(int argc, char **argv) {
                       1, NO_FOR);
     verificar_familia("void f() { for (const C() =) {} }", 0, NO_FOR);
     verificar_contextos_de_padroes();
+    verificar_lacunas_matriz_padroes();
     verificar_comandos_no_corpo();
     verificar_recuperacao_de_comandos();
     verificar_lacunas_matriz_comandos();

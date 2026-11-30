@@ -302,6 +302,78 @@ endif()
 
 file(WRITE "${entrada}" [=[
 void f() {
+    var (x, y) = v;
+    final [a, b, ...var rest] = pares;
+    [x, y] = v;
+    Point(x: a, b) = value;
+    if (v case int n when n > 0) f();
+    for (@m var (p, q) in xs) break;
+    switch (v) {
+        case == 0: break;
+        case [var x] when x > 0: break;
+        case C(:var f): break;
+        default: ;
+    }
+    var r = switch (v) {
+        true => 1,
+        x as T? => x,
+        y? => y,
+        z! => z,
+        > 0 && < 10 => 2,
+        == 1 || == 2 => 4,
+        _ when ok => 3,
+    };
+    return;
+}
+]=])
+execute_process(COMMAND "${PROGRAMA}" --ast "${entrada}" TIMEOUT 10
+    RESULT_VARIABLE status OUTPUT_VARIABLE saida)
+if(NOT status STREQUAL "0" OR NOT saida MATCHES "Resultado: sintaxe valida"
+   OR NOT saida MATCHES "NO_PADRAO \\[[0-9]+,[0-9]+\\)"
+   OR NOT saida MATCHES "NO_GUARDA \\[[0-9]+,[0-9]+\\) operador=\\[[0-9]+,[0-9]+\\)"
+   OR NOT saida MATCHES "NO_SWITCH \\[[0-9]+,[0-9]+\\)"
+   OR NOT saida MATCHES "NO_CASE \\[[0-9]+,[0-9]+\\)"
+   OR NOT saida MATCHES "NO_IF \\[[0-9]+,[0-9]+\\)"
+   OR NOT saida MATCHES "NO_FOR \\[[0-9]+,[0-9]+\\)"
+   OR NOT saida MATCHES "NO_ATRIBUICAO \\[[0-9]+,[0-9]+\\) operador="
+   OR NOT saida MATCHES "NO_RETORNO \\[[0-9]+,[0-9]+\\)")
+    message(FATAL_ERROR "CLI --ast nao mostrou padroes, guardas e switch: ${saida}")
+endif()
+
+file(WRITE "${entrada}" [=[
+void f() {
+    switch (v) {
+        case [var x] when : break;
+        case 2: break;
+        default: ;
+    }
+    var y = switch (v) {
+        _ 1,
+        _ when ok => g()
+    };
+    [a, b] += v;
+    return;
+}
+]=])
+execute_process(COMMAND "${PROGRAMA}" --ast "${entrada}" TIMEOUT 10
+    RESULT_VARIABLE status OUTPUT_VARIABLE saida)
+string(REGEX MATCH "${padrao_diagnosticos}" diagnosticos "${saida}")
+if(NOT status STREQUAL "0" OR NOT saida MATCHES "Resultado: sintaxe invalida"
+   OR NOT diagnosticos MATCHES "\n3 *\\| : \\| expressao \\| Expressao esperada"
+   OR NOT diagnosticos MATCHES "\n8 *\\| 1 \\| => \\| Token esperado ausente"
+   OR NOT diagnosticos MATCHES "\n11 *\\| \\+= \\| expressao atribuivel \\| Lado esquerdo invalido"
+   OR NOT saida MATCHES "NO_GUARDA \\[[0-9]+,[0-9]+\\)[^\r\n]*recuperado"
+   OR NOT saida MATCHES "NO_CASE \\[[0-9]+,[0-9]+\\)"
+   OR saida MATCHES "NO_CASE \\[[0-9]+,[0-9]+\\) recuperado[\r\n]+ +NO_PADRAO \\[[0-9]+,[0-9]+\\)[\r\n]+ +NO_LITERAL"
+   OR NOT saida MATCHES "NO_CHAMADA \\[[0-9]+,[0-9]+\\)"
+   OR saida MATCHES "NO_CHAMADA \\[[0-9]+,[0-9]+\\) recuperado"
+   OR NOT saida MATCHES "NO_RETORNO \\[[0-9]+,[0-9]+\\)"
+   OR saida MATCHES "NO_RETORNO \\[[0-9]+,[0-9]+\\) recuperado")
+    message(FATAL_ERROR "CLI --ast nao recuperou casos de padrao preservando retorno: ${saida}")
+endif()
+
+file(WRITE "${entrada}" [=[
+void f() {
     var a = [for (obj.item in itens) item];
     var b = [for (var Ponto(:x) in itens) x];
     var c = [if (v case {...var x}) x];

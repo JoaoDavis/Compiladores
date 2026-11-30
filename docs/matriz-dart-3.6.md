@@ -32,9 +32,9 @@ indica a cobertura correspondente na API pública em
 | `initializers`, `initializerListEntry`, `fieldInitializer`, `assertion`. Chamada a `super.new`, atribuição a campo e asserção com vírgula final | `inicializadores` | [Matriz de membros](matriz-membros.md) |
 | `statement`, `forStatement`, `ifStatement`, `doStatement`. Rótulo, laço clássico, controle de fluxo, `if/else` e condição ausente | `comandos` | [Matriz de comandos](matriz-comandos.md) |
 | `tryStatement`, `onPart`, `catchPart`, `finallyPart`, `throwExpression`, `rethrowStatement`. Captura tipada, pilha, relançamento e recuperação de `try` incompleto | `excecoes` | [Matriz de comandos](matriz-comandos.md) |
-| `switchStatementCase`, `switchStatementDefault`, `guardedPattern`. Guarda em padrão de lista, caso padrão e expressão de guarda ausente | `switch` | [Matriz de comandos](matriz-comandos.md) |
-| `outerPattern`, `patternVariableDeclaration`, `patternAssignment`, `objectPattern`. Declaração de registro, atribuição de lista, objeto com nome de campo implícito e rejeição de atribuição composta | `padroes` | Testes de padrões em `main` |
-| `mapPattern`, `mapPatternEntry`, `patternAssignment`, `block`. Atribuição de mapa vazia ou com chave e resto, distinção de bloco e recuperação quando falta o operando direito | `atribuicao_padrao_mapa`, `recuperacao_padrao_mapa` | `verificar_atribuicao_padrao_mapa` verifica filhos, faixas e preservação do bloco e do retorno seguintes |
+| `switchStatementCase`, `switchStatementDefault`, `guardedPattern`. Guarda em padrão de lista, caso padrão e expressão de guarda ausente | `switch` | [Matriz de padrões](matriz-padroes.md) |
+| `outerPattern`, `patternVariableDeclaration`, `patternAssignment`, `objectPattern`. Declaração de registro, atribuição de lista, objeto com nome de campo implícito e rejeição de atribuição composta | `padroes` | [Matriz de padrões](matriz-padroes.md) |
+| `mapPattern`, `mapPatternEntry`, `patternAssignment`, `block`. Atribuição de mapa vazia ou com chave e resto, distinção de bloco e recuperação quando falta o operando direito | `atribuicao_padrao_mapa`, `recuperacao_padrao_mapa` | [Matriz de padrões](matriz-padroes.md) |
 | `expressionStatement`, `setOrMapLiteral`, `selector`, `block`. Literais de mapa e conjunto como comandos, com seletores e chaves de interpolação. Um bloco válido tem precedência quando o trecho seguinte também forma um comando | `colecao_como_comando` | `verificar_colecao_como_comando` verifica faixas, preferência por bloco e recuperação de acesso sem membro |
 | `functionBody`, `forStatement`, `yieldStatement`, `yieldEachStatement`. Geradores assíncrono e síncrono, `await for` e rejeição de gerador com corpo de seta | `funcoes` | [Matriz de comandos](matriz-comandos.md) |
 | `listLiteral`, `setOrMapLiteral`, `forElement`, `spreadElement`, `nullAwareMapElement`. Listas tipadas, compreensão, expansão nula e entrada de mapa nula | `colecoes` | [Matriz de coleções](matriz-colecoes.md) |
@@ -48,7 +48,7 @@ indica a cobertura correspondente na API pública em
 | `builtInIdentifier`, `typeIdentifierNotType`, `forInitializerStatement`. `dynamic` como nome de função genérica, alvo de chamada e de atribuição, e como tipo de variável | `dynamic_local` | `verificar_dynamic_local` verifica filhos e faixas da AST, um único diagnóstico e a preservação do retorno após uma atribuição incompleta |
 | `declaration`, `identifierList`. Campo `covariant`, com ou sem `late` e `final`, sem inicializador. Um inicializador é erro e o membro seguinte permanece | `campo_covariante` | `verificar_campo_covariante` verifica a faixa recuperada do campo e a preservação do membro seguinte |
 | `metadatum`, `constructorDesignation`. Anotação qualificada com argumentos de tipo, ou construtor `.new`, antes de uma diretiva. Argumentos de tipo sem chamada são erro e a função seguinte permanece | `anotacao_de_diretiva` | `verificar_anotacao_de_diretiva` verifica filhos e faixas da anotação e a preservação da função seguinte |
-| `switchExpressionCase`, `switchExpression`, `switchStatementCase`. Expressão `switch` como comando, expressão vazia seguida por operador ou seletor e caso rotulado em comando `switch` | `switch_expressao_comando`, `switch_vazio_expressao` | Pares correspondentes em `main` verificam categorias e a preservação do retorno após um braço ou operando incompleto |
+| `switchExpressionCase`, `switchExpression`, `switchStatementCase`. Expressão `switch` como comando, expressão vazia seguida por operador ou seletor e caso rotulado em comando `switch` | `switch_expressao_comando`, `switch_vazio_expressao` | [Matriz de padrões](matriz-padroes.md) |
 | `forLoopParts`, `forInitializerStatement`. Expressão com construção constante ou declaração tardia com tipo de registro no inicializador | `inicializador_for` | [Matriz de comandos](matriz-comandos.md) |
 | `forInLoopPrefix`. Identificador, declaração e padrão de registro com metadados. O prefixo não admite inicializador com `=` | `prefixo_for_in` | [Matriz de comandos](matriz-comandos.md) |
 | `symbolLiteral`. Palavra `void`, nome qualificado e operador. A forma qualificada exige identificador após cada ponto | `literal_simbolo` | Casos de símbolos em `main` e na matriz de expressões |
@@ -66,7 +66,7 @@ indica a cobertura correspondente na API pública em
 | `awaitExpression`, `incrementOperator`, `unaryExpression`. `await` unário e incrementos prefixo/posfixo; literal após `++` é erro | `await_e_incremento` | `verificar_coberturas_restantes` |
 | `extensionDeclaration`, `operator`. Extensão anônima e operadores `~`, `-`, `[]` e `[]=` | `extensao_anonima_operadores` | [Matriz de membros](matriz-membros.md) |
 | `classModifiers`, `mixinClassModifiers`, `mixinApplication`. Modificadores de classe e aplicação com vários mixins e interfaces | `modificadores_de_classe` | [Matriz de membros](matriz-membros.md) |
-| `constantPattern`, `restPattern`, `nullCheckPattern`, `nullAssertPattern`. Constantes, resto tipificado e sufixos `?`/`!` | `padroes_constantes_e_resto` | `verificar_coberturas_restantes` |
+| `constantPattern`, `restPattern`, `nullCheckPattern`, `nullAssertPattern`. Constantes, resto tipificado e sufixos `?`/`!` | `padroes_constantes_e_resto` | [Matriz de padrões](matriz-padroes.md) |
 | `shiftOperator`, `compoundAssignmentOperator`. Deslocamento e atribuição `>>>`/`>>`, inclusive formas compactas | `deslocamento_separado` | `verificar_coberturas_restantes` |
 | `label`, `breakStatement`, `continueStatement`, `whileStatement`. Rótulos aninhados; `assert` com três argumentos é erro | `rotulos_e_assert` | [Matriz de comandos](matriz-comandos.md) |
 
@@ -131,8 +131,9 @@ alternativa com escolha `|` da gramática fixada a pelo menos um par
 válido/inválido da CLI acima, da [matriz de expressões](matriz-expressoes.md),
 da [matriz de tipos](matriz-tipos.md), da
 [matriz de coleções](matriz-colecoes.md), da
-[matriz de membros](matriz-membros.md) ou da
-[matriz de comandos](matriz-comandos.md), executado pela suíte. Quando a AST é
+[matriz de membros](matriz-membros.md), da
+[matriz de comandos](matriz-comandos.md) ou da
+[matriz de padrões](matriz-padroes.md), executado pela suíte. Quando a AST é
 relevante, a coluna API da matriz indica a verificação correspondente. O
 comparador opcional com o parser do SDK amplia o corpus de expressões, sem
 substituir essa rastreabilidade.
