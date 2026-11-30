@@ -541,3 +541,65 @@ execute_process(COMMAND "${PROGRAMA}" "${entrada}"
 if(NOT status EQUAL 0 OR NOT saida MATCHES "Resultado: sintaxe invalida")
     message(FATAL_ERROR "CLI nao diagnosticou a condicao de URI: ${saida}")
 endif()
+
+file(WRITE "${entrada}" [=[
+void f() {
+    var a = flag ? values?[i] : b ? [c, d] : e;
+    var b = a is! T;
+    var c = a as T ?? b;
+    Point(x: a) = value;
+    var d = throw obj..f();
+}
+]=])
+execute_process(COMMAND "${PROGRAMA}" --ast "${entrada}"
+    RESULT_VARIABLE status OUTPUT_VARIABLE saida)
+if(NOT status EQUAL 0 OR NOT saida MATCHES "Resultado: sintaxe valida"
+   OR NOT saida MATCHES "NO_CONDICIONAL \\[[0-9]+,[0-9]+\\)"
+   OR NOT saida MATCHES "NO_ACESSO \\[[0-9]+,[0-9]+\\) operador=\\[[0-9]+,[0-9]+\\)"
+   OR NOT saida MATCHES "NO_COLECAO \\[[0-9]+,[0-9]+\\)"
+   OR NOT saida MATCHES "NO_OPERACAO \\[[0-9]+,[0-9]+\\) operador=\\[[0-9]+,[0-9]+\\)"
+   OR NOT saida MATCHES "NO_ATRIBUICAO \\[[0-9]+,[0-9]+\\) operador=\\[[0-9]+,[0-9]+\\)"
+   OR NOT saida MATCHES "NO_PADRAO \\[[0-9]+,[0-9]+\\)"
+   OR NOT saida MATCHES "NO_CASCATA \\[[0-9]+,[0-9]+\\) operador=\\[[0-9]+,[0-9]+\\)")
+    message(FATAL_ERROR "CLI --ast nao mostrou condicionais, tipos, padrao ou throw: ${saida}")
+endif()
+
+file(WRITE "${entrada}" [=[
+void f() {
+    var a = flag ? obj..x : e;
+    print(1);
+    f(name:);
+    continua(1);
+}
+]=])
+execute_process(COMMAND "${PROGRAMA}" --ast "${entrada}"
+    RESULT_VARIABLE status OUTPUT_VARIABLE saida)
+string(REGEX MATCH "${padrao_diagnosticos}" diagnosticos "${saida}")
+if(NOT status EQUAL 0 OR NOT saida MATCHES "Resultado: sintaxe invalida"
+   OR NOT diagnosticos MATCHES "\n2 *\\|"
+   OR NOT diagnosticos MATCHES "\n4 *\\|"
+   OR diagnosticos MATCHES "\n[35] *\\|"
+   OR NOT saida MATCHES "NO_CHAMADA \\[[0-9]+,[0-9]+\\)"
+   OR NOT saida MATCHES "NO_PARAMETRO \\[[0-9]+,[0-9]+\\)")
+    message(FATAL_ERROR "CLI --ast nao recuperou condicional nem argumento nomeado: ${saida}")
+endif()
+
+file(WRITE "${entrada}" [=[
+void f() {
+    obj..x! = v;
+    obj..x++;
+    f(x + 1) = value;
+    print(1);
+}
+]=])
+execute_process(COMMAND "${PROGRAMA}" --ast "${entrada}"
+    RESULT_VARIABLE status OUTPUT_VARIABLE saida)
+string(REGEX MATCH "${padrao_diagnosticos}" diagnosticos "${saida}")
+if(NOT status EQUAL 0 OR NOT saida MATCHES "Resultado: sintaxe invalida"
+   OR NOT diagnosticos MATCHES "\n2 *\\|"
+   OR NOT diagnosticos MATCHES "\n3 *\\|"
+   OR NOT diagnosticos MATCHES "\n4 *\\|"
+   OR diagnosticos MATCHES "\n5 *\\|"
+   OR NOT saida MATCHES "NO_CHAMADA \\[[0-9]+,[0-9]+\\)")
+    message(FATAL_ERROR "CLI --ast nao recuperou atribuicoes e cascatas invalidas: ${saida}")
+endif()

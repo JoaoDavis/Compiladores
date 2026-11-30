@@ -214,15 +214,15 @@ verificar_par(tipo_funcao_grupos
     [=[typedef J = void Function(int, [String], {int x});]=] "NO_TYPEDEF" "NO_TIPO")
 verificar_par(this_e_tearoff
     [=[void f() { var x = this; var y = this.m; var z = C.new; var w = new C.new();
-        var u = C<T>.new; var v = new p.C<T>.named(); }]=]
+        var u = C<T>.new; var v = new p.C<T>.named(); return; }]=]
     [=[void f() { var x = this.; return; }]=]
     "NO_NOME" "NO_ACESSO" "NO_CHAMADA" "NO_RETORNO")
 verificar_par(elemento_nulo_assert
-    [=[void f() { var x = [?a, if (c) b else d]; var y = {?k: v, k: ?v}; assert(true, 'm',); }]=]
+    [=[void f() { var x = [?a, if (c) b else d]; var y = {?k: v, k: ?v}; assert(true, 'm',); return; }]=]
     [=[void f() { assert(); return; }]=]
     "NO_COLECAO" "NO_COMANDO" "NO_RETORNO")
 verificar_par(await_e_incremento
-    [=[void f() async { var x = await e; var y = await -e; ++a; a++; --obj.x; }]=]
+    [=[void f() async { var x = await e; var y = await -e; ++a; a++; --obj.x; return; }]=]
     [=[void f() { var x = ++1; return; }]=]
     "NO_OPERACAO" "NO_MODIFICADOR_FUNCAO" "NO_RETORNO")
 verificar_par(extensao_anonima_operadores
@@ -237,11 +237,11 @@ verificar_par(modificadores_de_classe
 verificar_par(padroes_constantes_e_resto
     [=[void f() { switch (v) { case true: case null: case #foo: case A.b: case const C():
         case const [1]: case const {1: 2}: case const (1 + 2): case -1: break; }
-        [a, ...b, ...var c] = v; var (x?) = v; var (y!) = v; }]=]
+        [a, ...b, ...var c] = v; var (x?) = v; var (y!) = v; return; }]=]
     [=[void f() { var (a &&) = v; return; }]=]
     "NO_CASE" "NO_PADRAO" "NO_RETORNO")
 verificar_par(deslocamento_separado
-    [=[void f() { a >>>= b; a >>= c; var x = a >>> b; var y = a >> c; var z = a >= d; }]=]
+    [=[void f() { a >>>= b; a >>= c; var x = a >>> b; var y = a >> c; var z = a >= d; return; }]=]
     [=[void f() { a >>>= ; return; }]=]
     "NO_ATRIBUICAO" "NO_OPERACAO" "NO_RETORNO")
 verificar_par(rotulos_e_assert

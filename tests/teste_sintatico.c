@@ -972,6 +972,175 @@ static void verificar_recuperacao_construtor_e_throw(void) {
     liberar_resultado_lexico(&lexico);
 }
 
+static void verificar_designacoes_instanciacao(void) {
+    const char *fonte;
+    const char *trecho;
+    const char *inicio;
+    const NoSintatico *no;
+    ResultadoLexico lexico;
+    ResultadoSintatico sintatico;
+
+    fonte = "void f() { var x = new p.C(); }";
+    trecho = "new p.C()";
+    inicio = strstr(fonte, trecho);
+    VERIFICAR(analisar_lexico((const unsigned char *)fonte, strlen(fonte), &lexico));
+    VERIFICAR(analisar_sintatico((const unsigned char *)fonte, strlen(fonte), &lexico, &sintatico));
+    VERIFICAR(sintatico.valido && inicio);
+    no = procurar_faixa(sintatico.raiz, NO_CHAMADA, (size_t)(inicio - fonte),
+                        (size_t)(inicio - fonte) + strlen(trecho));
+    VERIFICAR(no && no->quantidade_filhos == 2);
+    VERIFICAR(no->filhos[0]->tipo == NO_TIPO && no->filhos[1]->tipo == NO_PARAMETRO);
+    VERIFICAR(no->filhos[0]->quantidade_filhos == 2);
+    VERIFICAR(no->operador_inicio == (size_t)(strchr(inicio, '(') - fonte));
+    VERIFICAR(no->operador_fim == no->operador_inicio + 1);
+    liberar_resultado_sintatico(&sintatico);
+    liberar_resultado_lexico(&lexico);
+
+    fonte = "void f() { var x = new p.C.named(a, b: c); }";
+    trecho = "new p.C.named(a, b: c)";
+    inicio = strstr(fonte, trecho);
+    VERIFICAR(analisar_lexico((const unsigned char *)fonte, strlen(fonte), &lexico));
+    VERIFICAR(analisar_sintatico((const unsigned char *)fonte, strlen(fonte), &lexico, &sintatico));
+    VERIFICAR(sintatico.valido && inicio);
+    no = procurar_faixa(sintatico.raiz, NO_CHAMADA, (size_t)(inicio - fonte),
+                        (size_t)(inicio - fonte) + strlen(trecho));
+    VERIFICAR(no && no->quantidade_filhos == 2);
+    VERIFICAR(no->filhos[0]->tipo == NO_TIPO && no->filhos[1]->tipo == NO_PARAMETRO);
+    VERIFICAR(no->filhos[0]->quantidade_filhos == 3);
+    VERIFICAR(no->filhos[0]->filhos[2]->tipo == NO_NOME);
+    VERIFICAR(no->filhos[0]->filhos[2]->fim - no->filhos[0]->filhos[2]->inicio == 5);
+    VERIFICAR(memcmp(fonte + no->filhos[0]->filhos[2]->inicio, "named", 5) == 0);
+    VERIFICAR(no->filhos[1]->quantidade_filhos == 2);
+    VERIFICAR(no->operador_inicio == (size_t)(strchr(inicio, '(') - fonte));
+    liberar_resultado_sintatico(&sintatico);
+    liberar_resultado_lexico(&lexico);
+
+    fonte = "void f() { var x = const C<int>.new(x: 1); }";
+    trecho = "const C<int>.new(x: 1)";
+    inicio = strstr(fonte, trecho);
+    VERIFICAR(analisar_lexico((const unsigned char *)fonte, strlen(fonte), &lexico));
+    VERIFICAR(analisar_sintatico((const unsigned char *)fonte, strlen(fonte), &lexico, &sintatico));
+    VERIFICAR(sintatico.valido && inicio);
+    no = procurar_faixa(sintatico.raiz, NO_CHAMADA, (size_t)(inicio - fonte),
+                        (size_t)(inicio - fonte) + strlen(trecho));
+    VERIFICAR(no && no->quantidade_filhos == 3);
+    VERIFICAR(no->filhos[0]->tipo == NO_TIPO && no->filhos[1]->tipo == NO_NOME);
+    VERIFICAR(no->filhos[2]->tipo == NO_PARAMETRO);
+    VERIFICAR(no->filhos[1]->fim - no->filhos[1]->inicio == 3);
+    VERIFICAR(memcmp(fonte + no->filhos[1]->inicio, "new", 3) == 0);
+    VERIFICAR(no->operador_inicio == (size_t)(strstr(inicio, "(x") - fonte));
+    liberar_resultado_sintatico(&sintatico);
+    liberar_resultado_lexico(&lexico);
+
+    fonte = "void f() { var x = p.C<int>.new; }";
+    trecho = "p.C<int>.new";
+    inicio = strstr(fonte, trecho);
+    VERIFICAR(analisar_lexico((const unsigned char *)fonte, strlen(fonte), &lexico));
+    VERIFICAR(analisar_sintatico((const unsigned char *)fonte, strlen(fonte), &lexico, &sintatico));
+    VERIFICAR(sintatico.valido && inicio);
+    no = procurar_faixa(sintatico.raiz, NO_ACESSO, (size_t)(inicio - fonte),
+                        (size_t)(inicio - fonte) + strlen(trecho));
+    VERIFICAR(no && no->quantidade_filhos == 2);
+    VERIFICAR(no->filhos[0]->tipo == NO_ACESSO && no->filhos[1]->tipo == NO_NOME);
+    VERIFICAR(no->operador_inicio == (size_t)(strstr(inicio, ".new") - fonte));
+    VERIFICAR(no->operador_fim == no->operador_inicio + 1);
+    liberar_resultado_sintatico(&sintatico);
+    liberar_resultado_lexico(&lexico);
+}
+
+static void verificar_seletores_em_cascata(void) {
+    const char *fonte = "void f() { var x = obj..[0]..f().x += a; }";
+    const char *trecho = "obj..[0]..f().x += a";
+    const char *inicio = strstr(fonte, trecho);
+    const NoSintatico *raiz, *primeira, *indice, *atribuicao, *acesso, *chamada;
+    ResultadoLexico lexico;
+    ResultadoSintatico sintatico;
+    VERIFICAR(inicio);
+    VERIFICAR(analisar_lexico((const unsigned char *)fonte, strlen(fonte), &lexico));
+    VERIFICAR(analisar_sintatico((const unsigned char *)fonte, strlen(fonte),
+                                &lexico, &sintatico));
+    VERIFICAR(sintatico.valido);
+    raiz = procurar_faixa(sintatico.raiz, NO_CASCATA, (size_t)(inicio - fonte),
+                          (size_t)(inicio - fonte) + strlen(trecho));
+    VERIFICAR(raiz && raiz->quantidade_filhos == 2);
+    primeira = raiz->filhos[0];
+    atribuicao = raiz->filhos[1];
+    VERIFICAR(primeira->tipo == NO_CASCATA && primeira->quantidade_filhos == 2);
+    VERIFICAR(primeira->filhos[0]->tipo == NO_NOME);
+    indice = primeira->filhos[1];
+    VERIFICAR(indice->tipo == NO_ACESSO && indice->quantidade_filhos == 1);
+    VERIFICAR(indice->filhos[0]->tipo == NO_LITERAL);
+    VERIFICAR(atribuicao->tipo == NO_ATRIBUICAO && atribuicao->quantidade_filhos == 2);
+    VERIFICAR(atribuicao->filhos[1]->tipo == NO_NOME);
+    acesso = atribuicao->filhos[0];
+    VERIFICAR(acesso->tipo == NO_ACESSO && acesso->quantidade_filhos == 2);
+    chamada = acesso->filhos[0];
+    VERIFICAR(chamada->tipo == NO_CHAMADA && chamada->quantidade_filhos == 2);
+    VERIFICAR(chamada->filhos[0]->tipo == NO_NOME && chamada->filhos[1]->tipo == NO_PARAMETRO);
+    VERIFICAR(primeira->operador_inicio == (size_t)(strstr(inicio, "..[") - fonte));
+    VERIFICAR(primeira->operador_fim == primeira->operador_inicio + 2);
+    VERIFICAR(raiz->operador_inicio == (size_t)(strstr(inicio, "..f") - fonte));
+    VERIFICAR(raiz->operador_fim == raiz->operador_inicio + 2);
+    VERIFICAR(indice->operador_inicio == (size_t)(strstr(inicio, "[0]") - fonte));
+    VERIFICAR(atribuicao->operador_inicio == (size_t)(strstr(inicio, "+=") - fonte));
+    VERIFICAR(atribuicao->operador_fim == atribuicao->operador_inicio + 2);
+    liberar_resultado_sintatico(&sintatico);
+    liberar_resultado_lexico(&lexico);
+}
+
+static void verificar_recuperacao_cascata_e_atribuicao(void) {
+    static const char *const fontes[] = {
+        "void f() { obj..x! = v; continua(1); }",
+        "void f() { obj..x++; continua(1); }",
+        "void f() { f(x + 1) = value; continua(1); }",
+        "void f() { f(name:); continua(1); }"
+    };
+    size_t i;
+    for (i = 0; i < sizeof(fontes) / sizeof(fontes[0]); ++i) {
+        const char *seguinte = strstr(fontes[i], "continua(1)");
+        ResultadoLexico lexico;
+        ResultadoSintatico sintatico;
+        VERIFICAR(seguinte);
+        VERIFICAR(analisar_lexico((const unsigned char *)fontes[i], strlen(fontes[i]),
+                                  &lexico));
+        VERIFICAR(analisar_sintatico((const unsigned char *)fontes[i], strlen(fontes[i]),
+                                    &lexico, &sintatico));
+        VERIFICAR(!sintatico.valido && sintatico.quantidade_erros > 0);
+        VERIFICAR(sintatico.raiz->recuperado);
+        VERIFICAR(procurar_faixa(sintatico.raiz, NO_CHAMADA,
+                                 (size_t)(seguinte - fontes[i]),
+                                 (size_t)(seguinte - fontes[i]) + strlen("continua(1)")));
+        liberar_resultado_sintatico(&sintatico);
+        liberar_resultado_lexico(&lexico);
+    }
+}
+
+static void verificar_lacunas_matriz_expressoes(void) {
+    verificar_expressao("void f() { a.x += b; }", "a.x += b",
+                       NO_ATRIBUICAO, NO_ACESSO, NO_NOME, "+=");
+    verificar_expressao("void f() { obj?.campo[i] += v; }", "obj?.campo[i] += v",
+                       NO_ATRIBUICAO, NO_ACESSO, NO_NOME, "+=");
+    verificar_expressao("void f() { obj?.campo[i] += v; }", "obj?.campo[i]",
+                       NO_ACESSO, NO_ACESSO, NO_NOME, "[");
+    verificar_expressao("void f() { obj?.campo[i] += v; }", "obj?.campo",
+                       NO_ACESSO, NO_NOME, NO_NOME, "?.");
+    verificar_unario("void f() { ++super.x; }", "++super.x", NO_ACESSO, "++");
+    verificar_unario("void f() { a[0]++; }", "a[0]++", NO_ACESSO, "++");
+    verificar_unario("void f() { -super.x; }", "-super.x", NO_ACESSO, "-");
+    verificar_expressao("void f() { super.f(); }", "super.f()",
+                       NO_CHAMADA, NO_ACESSO, NO_PARAMETRO, "(");
+    verificar_unario("void f() { throw a ? b : c; }", "throw a ? b : c",
+                     NO_CONDICIONAL, "throw");
+    verificar_expressao("void f() { await.C<int>.new(); }", "await.C<int>.new()",
+                       NO_CHAMADA, NO_ACESSO, NO_PARAMETRO, "(");
+    verificar_unario("void f() async { await f<T>[0]; }", "await f<T>[0]", NO_ACESSO, "await");
+    verificar_expressao("void f() async { await f<T>[0]; }", "f<T>[0]",
+                       NO_ACESSO, NO_ACESSO, NO_LITERAL, "[");
+    verificar_designacoes_instanciacao();
+    verificar_seletores_em_cascata();
+    verificar_recuperacao_cascata_e_atribuicao();
+}
+
 static void verificar_argumento_nomeado(void) {
     const char *fonte = "void f() { var x = g(a, name: b + c); }";
     const char *trecho = "name: b + c";
@@ -2141,6 +2310,7 @@ int main(int argc, char **argv) {
     verificar_recuperacao_argumento_nomeado();
     verificar_argumento_nomeado();
     verificar_cadeia_de_cascatas();
+    verificar_lacunas_matriz_expressoes();
     verificar_construtor_new_generico();
     verificar_recuperacao_construtor_e_throw();
     verificar_expressao("void f() { var x = p.when<int>.new(); }",
