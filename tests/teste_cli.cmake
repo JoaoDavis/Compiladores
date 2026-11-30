@@ -119,6 +119,20 @@ if(NOT status EQUAL 0 OR NOT saida MATCHES "Resultado: sintaxe valida")
     message(FATAL_ERROR "CLI rejeitou colecoes, registros ou strings validos: ${saida}")
 endif()
 
+execute_process(COMMAND "${PROGRAMA}" --ast "${entrada}" RESULT_VARIABLE status OUTPUT_VARIABLE saida)
+if(NOT status EQUAL 0 OR NOT saida MATCHES "Resultado: sintaxe valida"
+   OR NOT saida MATCHES "NO_COLECAO \\[[0-9]+,[0-9]+\\)"
+   OR NOT saida MATCHES "NO_REGISTRO \\[[0-9]+,[0-9]+\\)"
+   OR NOT saida MATCHES "NO_STRING \\[[0-9]+,[0-9]+\\)"
+   OR NOT saida MATCHES "NO_INTERPOLACAO \\[[0-9]+,[0-9]+\\)"
+   OR NOT saida MATCHES "NO_EXPRESSAO \\[[0-9]+,[0-9]+\\) operador=\\[[0-9]+,[0-9]+\\)"
+   OR NOT saida MATCHES "NO_IF \\[[0-9]+,[0-9]+\\)"
+   OR NOT saida MATCHES "NO_FOR \\[[0-9]+,[0-9]+\\)"
+   OR NOT saida MATCHES "NO_LITERAL \\[[0-9]+,[0-9]+\\)"
+   OR NOT saida MATCHES "NO_CHAMADA \\[[0-9]+,[0-9]+\\)")
+    message(FATAL_ERROR "CLI --ast nao mostrou colecoes, registros, strings ou interpolacao: ${saida}")
+endif()
+
 file(WRITE "${entrada}" [=[
 var lista = [... ];
 var mapa = {chave: };
@@ -139,6 +153,21 @@ if(NOT status EQUAL 0 OR NOT saida MATCHES "Resultado: sintaxe invalida"
    OR NOT diagnosticos MATCHES "\n4 *\\|[^\n]*Fim da interpolacao esperado"
    OR diagnosticos MATCHES "\n[567] *\\|")
     message(FATAL_ERROR "CLI nao diagnosticou ou recuperou literais malformados: ${saida}")
+endif()
+
+execute_process(COMMAND "${PROGRAMA}" --ast "${entrada}" RESULT_VARIABLE status OUTPUT_VARIABLE saida)
+string(REGEX MATCH "${padrao_diagnosticos}" diagnosticos "${saida}")
+if(NOT status EQUAL 0 OR NOT saida MATCHES "Resultado: sintaxe invalida"
+   OR NOT diagnosticos MATCHES "\n1 *\\|"
+   OR NOT diagnosticos MATCHES "\n2 *\\|"
+   OR NOT diagnosticos MATCHES "\n3 *\\|"
+   OR NOT diagnosticos MATCHES "\n4 *\\|"
+   OR diagnosticos MATCHES "\n[567] *\\|"
+   OR NOT saida MATCHES "NO_COLECAO \\[[0-9]+,[0-9]+\\) recuperado"
+   OR NOT saida MATCHES "NO_REGISTRO \\[[0-9]+,[0-9]+\\) recuperado"
+   OR NOT saida MATCHES "NO_STRING \\[[0-9]+,[0-9]+\\) recuperado"
+   OR NOT saida MATCHES "NO_REGISTRO \\[[0-9]+,[0-9]+\\)\n")
+    message(FATAL_ERROR "CLI --ast nao recuperou literais malformados: ${saida}")
 endif()
 foreach(expressao
         "a ? b : c" "throw obj..f()" "obj?..x..save()" "a?[i]"

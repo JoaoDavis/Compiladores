@@ -1805,6 +1805,144 @@ static void verificar_recuperacao_elementos_colecao(void) {
                         "a = b", NO_ATRIBUICAO, NO_NOME, NO_NOME, "=");
 }
 
+static void verificar_lacunas_matriz_colecoes(void) {
+    const char *fonte =
+        "void f() {\n"
+        "var lista = const <int>[?v, ...xs, ...?ys, if (ok) 1 else 2, for (;;) 3];\n"
+        "var conjunto = <int>{4};\n"
+        "var mapa = {?k: ?w, 'a': 1};\n"
+        "var r = const (1, nome: (2,));\n"
+        "var curta = '$nome';\n"
+        "var longa = '${nome}';\n"
+        "var bruta = r'$nome ${nome}';\n"
+        "var nested = '${f({'chave': 1})}';\n"
+        "}\n";
+    ResultadoLexico lexico;
+    ResultadoSintatico sintatico;
+    const NoSintatico *lista, *elementos, *conjunto, *mapa, *registro;
+    const NoSintatico *curta, *longa, *bruta, *nested, *inter, *chamada, *interno;
+    size_t inicio;
+
+    VERIFICAR(analisar_lexico((const unsigned char *)fonte, strlen(fonte), &lexico));
+    VERIFICAR(analisar_sintatico((const unsigned char *)fonte, strlen(fonte), &lexico, &sintatico));
+    VERIFICAR(sintatico.valido);
+
+    {
+        const char *trecho_lista =
+            "const <int>[?v, ...xs, ...?ys, if (ok) 1 else 2, for (;;) 3]";
+        inicio = (size_t)(strstr(fonte, trecho_lista) - fonte);
+        lista = procurar_faixa(sintatico.raiz, NO_COLECAO, inicio,
+                               inicio + strlen(trecho_lista));
+        VERIFICAR(lista && lista->quantidade_filhos == 2 && lista->filhos[0]->tipo == NO_TIPO);
+    }
+    elementos = lista->filhos[1];
+    VERIFICAR(elementos->tipo == NO_COLECAO && elementos->quantidade_filhos == 5);
+    VERIFICAR(elementos->filhos[0]->tipo == NO_EXPRESSAO);
+    VERIFICAR(elementos->filhos[0]->operador_fim - elementos->filhos[0]->operador_inicio == 1);
+    VERIFICAR(elementos->filhos[1]->tipo == NO_EXPRESSAO);
+    VERIFICAR(elementos->filhos[1]->operador_fim - elementos->filhos[1]->operador_inicio == 3);
+    VERIFICAR(elementos->filhos[2]->tipo == NO_EXPRESSAO);
+    VERIFICAR(elementos->filhos[2]->operador_fim - elementos->filhos[2]->operador_inicio == 4);
+    VERIFICAR(elementos->filhos[3]->tipo == NO_IF && elementos->filhos[3]->quantidade_filhos == 3);
+    VERIFICAR(elementos->filhos[4]->tipo == NO_FOR);
+
+    inicio = (size_t)(strstr(fonte, "<int>{4}") - fonte);
+    conjunto = procurar_faixa(sintatico.raiz, NO_COLECAO, inicio, inicio + strlen("<int>{4}"));
+    VERIFICAR(conjunto && conjunto->quantidade_filhos == 2);
+    VERIFICAR(conjunto->filhos[0]->tipo == NO_TIPO);
+    VERIFICAR(conjunto->filhos[1]->tipo == NO_COLECAO && conjunto->filhos[1]->quantidade_filhos == 1);
+
+    inicio = (size_t)(strstr(fonte, "{?k: ?w, 'a': 1}") - fonte);
+    mapa = procurar_faixa(sintatico.raiz, NO_COLECAO, inicio, inicio + strlen("{?k: ?w, 'a': 1}"));
+    VERIFICAR(mapa && mapa->quantidade_filhos == 2);
+    VERIFICAR(mapa->filhos[0]->tipo == NO_EXPRESSAO && mapa->filhos[0]->quantidade_filhos == 2);
+    VERIFICAR(mapa->filhos[0]->filhos[0]->tipo == NO_EXPRESSAO);
+    VERIFICAR(mapa->filhos[0]->filhos[0]->operador_fim - mapa->filhos[0]->filhos[0]->operador_inicio == 1);
+    VERIFICAR(mapa->filhos[0]->filhos[1]->tipo == NO_EXPRESSAO);
+    VERIFICAR(mapa->filhos[0]->filhos[1]->operador_fim - mapa->filhos[0]->filhos[1]->operador_inicio == 1);
+
+    inicio = (size_t)(strstr(fonte, "const (1, nome: (2,))") - fonte);
+    registro = procurar_faixa(sintatico.raiz, NO_REGISTRO, inicio,
+                              inicio + strlen("const (1, nome: (2,))"));
+    VERIFICAR(registro && registro->quantidade_filhos == 2);
+    VERIFICAR(registro->filhos[0]->tipo == NO_LITERAL);
+    VERIFICAR(registro->filhos[1]->tipo == NO_EXPRESSAO && registro->filhos[1]->quantidade_filhos == 2);
+    VERIFICAR(texto_no(registro->filhos[1]->filhos[0], fonte, "nome"));
+    VERIFICAR(registro->filhos[1]->filhos[1]->tipo == NO_REGISTRO);
+
+    inicio = (size_t)(strstr(fonte, "'$nome'") - fonte);
+    curta = procurar_faixa(sintatico.raiz, NO_STRING, inicio, inicio + strlen("'$nome'"));
+    VERIFICAR(curta && curta->quantidade_filhos == 1);
+    VERIFICAR(curta->filhos[0]->tipo == NO_INTERPOLACAO && curta->filhos[0]->quantidade_filhos == 1);
+    VERIFICAR(curta->filhos[0]->filhos[0]->tipo == NO_NOME);
+    VERIFICAR(texto_no(curta->filhos[0]->filhos[0], fonte, "nome"));
+
+    inicio = (size_t)(strstr(fonte, "'${nome}'") - fonte);
+    longa = procurar_faixa(sintatico.raiz, NO_STRING, inicio, inicio + strlen("'${nome}'"));
+    VERIFICAR(longa && longa->quantidade_filhos == 1);
+    VERIFICAR(longa->filhos[0]->tipo == NO_INTERPOLACAO && longa->filhos[0]->quantidade_filhos == 1);
+    VERIFICAR(longa->filhos[0]->filhos[0]->tipo == NO_NOME);
+    VERIFICAR(texto_no(longa->filhos[0]->filhos[0], fonte, "nome"));
+
+    inicio = (size_t)(strstr(fonte, "r'$nome ${nome}'") - fonte);
+    bruta = procurar_faixa(sintatico.raiz, NO_STRING, inicio, inicio + strlen("r'$nome ${nome}'"));
+    VERIFICAR(bruta && bruta->quantidade_filhos == 1);
+    VERIFICAR(bruta->filhos[0]->tipo == NO_LITERAL);
+    VERIFICAR(!contem_tipo(bruta, NO_INTERPOLACAO));
+
+    inicio = (size_t)(strstr(fonte, "'${f({'chave': 1})}'") - fonte);
+    nested = procurar_faixa(sintatico.raiz, NO_STRING, inicio,
+                            inicio + strlen("'${f({'chave': 1})}'"));
+    VERIFICAR(nested && nested->quantidade_filhos == 1);
+    inter = nested->filhos[0];
+    VERIFICAR(inter->tipo == NO_INTERPOLACAO && inter->quantidade_filhos == 1);
+    chamada = inter->filhos[0];
+    VERIFICAR(chamada->tipo == NO_CHAMADA);
+    interno = procurar_faixa(chamada, NO_COLECAO,
+                             (size_t)(strstr(fonte, "{'chave': 1}") - fonte),
+                             (size_t)(strstr(fonte, "{'chave': 1}") - fonte) + strlen("{'chave': 1}"));
+    VERIFICAR(interno && interno->quantidade_filhos == 1);
+
+    liberar_resultado_sintatico(&sintatico);
+    liberar_resultado_lexico(&lexico);
+
+    {
+        const char *malformados =
+            "var x = [... ];\n"
+            "var y = (campo: );\n"
+            "var z = '${';\n"
+            "void ok() {}";
+        const char *trecho_lista = "[... ]";
+        const char *trecho_registro = "(campo: )";
+        const char *trecho_string = "'${";
+        size_t inicio_ok = (size_t)(strstr(malformados, "void ok") - malformados);
+        const NoSintatico *ok, *colecao, *reg, *string;
+        VERIFICAR(analisar_lexico((const unsigned char *)malformados, strlen(malformados), &lexico));
+        VERIFICAR(analisar_sintatico((const unsigned char *)malformados, strlen(malformados),
+                                    &lexico, &sintatico));
+        VERIFICAR(!sintatico.valido && sintatico.raiz->recuperado);
+        VERIFICAR(sintatico.quantidade_erros >= 2);
+        VERIFICAR(sintatico.erros[0].linha == 1);
+        VERIFICAR(sintatico.erros[1].linha == 2);
+        inicio = (size_t)(strstr(malformados, trecho_lista) - malformados);
+        colecao = procurar_faixa(sintatico.raiz, NO_COLECAO, inicio,
+                                 inicio + strlen(trecho_lista));
+        VERIFICAR(colecao && colecao->recuperado);
+        VERIFICAR(contem_tipo(colecao, NO_RECUPERADO));
+        inicio = (size_t)(strstr(malformados, trecho_registro) - malformados);
+        reg = procurar_faixa(sintatico.raiz, NO_REGISTRO, inicio,
+                             inicio + strlen(trecho_registro));
+        VERIFICAR(reg && reg->recuperado);
+        inicio = (size_t)(strstr(malformados, trecho_string) - malformados);
+        string = procurar_faixa(sintatico.raiz, NO_STRING, inicio, inicio + 5);
+        VERIFICAR(string && string->recuperado && string->linha == 3);
+        ok = procurar_faixa(sintatico.raiz, NO_FUNCAO, inicio_ok, strlen(malformados));
+        VERIFICAR(ok && !ok->recuperado);
+        liberar_resultado_sintatico(&sintatico);
+        liberar_resultado_lexico(&lexico);
+    }
+}
+
 static void verificar_tipos_em_padroes(void) {
     verificar_expressao("void f() { var r = switch (v) { x as void => x }; }",
                         "x as void", NO_PADRAO, NO_NOME, NO_TIPO, "as");
@@ -2427,6 +2565,7 @@ int main(int argc, char **argv) {
     verificar_estrutura_for_em_colecao();
     verificar_formas_de_colecao();
     verificar_recuperacao_elementos_colecao();
+    verificar_lacunas_matriz_colecoes();
     verificar_operadores_maior_separados();
     verificar_expressao("void f() { var x = a is T? Function() Function(); }",
                        "a is T? Function() Function()", NO_OPERACAO, NO_NOME, NO_TIPO, "is");
