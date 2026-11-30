@@ -1,6 +1,6 @@
 # Escopo da análise sintática de Dart 3.6
 
-Este documento define o contrato da análise sintática e as decisões para concluí-la. Já existe uma implementação em `src/sintatico.c`, integrada à CLI e à API pública, com a [matriz de cobertura](matriz-dart-3.6.md) e o [inventário de alternativas](matriz-alternativas-dart-3.6.md) da gramática Dart 3.6. O programa recebe um arquivo `.dart` por execução.
+Este documento define o contrato da análise sintática de Dart 3.6. A implementação em `src/sintatico.c` está integrada à CLI e à API pública, com a [matriz de cobertura](matriz-dart-3.6.md) e o [inventário de alternativas](matriz-alternativas-dart-3.6.md). O programa recebe um arquivo `.dart` por execução. A issue [#2](https://github.com/JoaoDavis/Compiladores/issues/2) e as fatias [#3](https://github.com/JoaoDavis/Compiladores/issues/3)–[#12](https://github.com/JoaoDavis/Compiladores/issues/12) estão concluídas.
 
 ## Referência e limite da linguagem
 
@@ -31,19 +31,15 @@ Cada família abaixo abrange todas as alternativas aplicáveis da gramática fix
 
 O parser deve distinguir pelo **lexema e pelo contexto** as palavras classificadas uniformemente como `PALAVRA_RESERVADA` pelo lexer. O mesmo vale para símbolos cujo papel depende da produção, como `?`, `:`, `!`, `=>` e `>`.
 
-## Estado atual e decisões para concluir
+## Estado concluído
 
-- O parser usa C11, consome o resultado de `analisar_lexico` e expõe `analisar_sintatico` e `liberar_resultado_sintatico`. A CLI mostra diagnósticos e um resumo. Execute `leitor_arquivo_txt --ast arquivo.dart` para ver também a árvore, com faixas em bytes e marcas de recuperação. Pela API, `NO_GUARDA` segue o `NO_PADRAO` e tem como filho a expressão após `when`. Os testes da matriz e o inventário de alternativas cobrem as alternativas com escolha da gramática fixada.
-- Manter a gramática `Dart.g` da tag `3.6.0` como fonte de verdade para **validade sintática**. Casos que parecem plausíveis não substituem uma produção da gramática. Não usar o analisador semântico para compensar aceitações ou rejeições sintáticas incorretas.
-- Completar primeiro as famílias das issues [#4](https://github.com/JoaoDavis/Compiladores/issues/4) a [#11](https://github.com/JoaoDavis/Compiladores/issues/11) e depois a matriz de conformidade da [#12](https://github.com/JoaoDavis/Compiladores/issues/12). A ordem não dispensa corrigir uma dependência léxica assim que ela aparecer.
-- Criar uma matriz versionada que associe **cada alternativa aplicável** da gramática a pelo menos um caso válido e um inválido, sua execução pela CLI e, quando houver estrutura relevante, a categoria, os filhos e a faixa esperados na API. Registrar na matriz diferenças confirmadas entre o lexer e a gramática antes de alterar qualquer uma das camadas.
-- Substituir as decisões por aparência de token por reconhecimento da produção correspondente. Auditar em especial `possivel_tipo`, `parece_funcao_local`, `argumentos_tipo_em_seletor`, declarações com modificadores, padrões e diretivas. Esses pontos hoje usam antecipação ou classificação contextual e não constituem prova de cobertura completa.
-- Preservar offsets e lexemas originais quando `>`, `>>`, `>>>` ou formas com `=` fecharem tipos; os mesmos tokens devem permanecer operadores em expressões. Verificar o resultado em genéricos aninhados e em operadores de deslocamento na mesma unidade.
-- Tornar explícitas na AST as distinções que a próxima etapa precisa consultar, como a forma de declarações, padrões, operadores, seletores e elementos de coleção. Não considerar uma entrada coberta apenas porque a CLI imprime “sintaxe válida”; verificar relações entre nós, faixa `[início, fim)` e marcação de recuperação.
-- Cada recuperação deve ter um limite gramatical e progresso garantido. Testar erro seguido de construção válida, erro léxico recuperável, `EOF` inesperado e estruturas aninhadas. A ausência de memória deve devolver falha da API e liberar a árvore parcial.
-- Manter resolução de nomes, compatibilidade de tipos, avaliação de constantes e regras dependentes do contexto de execução fora dos diagnósticos sintáticos. Esses casos devem permanecer válidos nesta fase quando a gramática os aceita.
+- O parser usa C11, consome o resultado de `analisar_lexico` e expõe `analisar_sintatico` e `liberar_resultado_sintatico`. A CLI mostra as tabelas léxicas, a tabela sintática e um resumo. Execute `leitor_arquivo_txt --ast arquivo.dart` para ver também a árvore, com faixas em bytes e marcas de recuperação. Pela API, `NO_GUARDA` segue o `NO_PADRAO` e tem como filho a expressão após `when`.
+- A gramática `Dart.g` da tag `3.6.0` é a fonte de verdade para **validade sintática**. As famílias das issues [#4](https://github.com/JoaoDavis/Compiladores/issues/4)–[#11](https://github.com/JoaoDavis/Compiladores/issues/11) e a matriz de conformidade da [#12](https://github.com/JoaoDavis/Compiladores/issues/12) estão preenchidas e executadas pela suíte CLI/API.
+- A [matriz de cobertura](matriz-dart-3.6.md) e o [inventário de alternativas](matriz-alternativas-dart-3.6.md) associam cada alternativa aplicável a pares válidos/inválidos, com verificação de categorias, filhos e faixas quando relevantes. Diferenças léxicas encontradas estão documentadas e corrigidas em “Diferenças corrigidas”.
+- Fechamentos genéricos (`>`, `>>`, `>>>` e formas com `=`) preservam offsets originais; os mesmos tokens permanecem operadores de deslocamento em expressões. A AST expõe distinções necessárias à etapa semântica (declarações, padrões, operadores, seletores e elementos de coleção), com faixa `[início, fim)`, linha inicial e marcação de recuperação.
+- A recuperação avança em limites gramaticais; erros léxicos recuperáveis não duplicam diagnóstico sintático; falha de alocação devolve erro da API e libera a árvore parcial. Resolução de nomes, tipos e constantes permanece fora desta etapa.
 
-**Critério de conclusão:** a matriz da issue #12 está preenchida e executada, com inventário de cada alternativa com escolha; as lacunas léxicas encontradas estão corrigidas; cenários combinados confirmam aceitação/rejeição, AST, faixas, recuperação, liberação e resumo da CLI.
+**Critério de conclusão (atendido):** a matriz da issue #12 está preenchida e executada, com inventário de cada alternativa com escolha; as lacunas léxicas encontradas estão corrigidas; cenários combinados confirmam aceitação/rejeição, AST, faixas, recuperação, liberação e resumo da CLI.
 
 ## Contrato de entrada e compatibilidade léxica
 
