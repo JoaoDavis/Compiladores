@@ -22,7 +22,7 @@ posição original, e diagnóstico com recuperação local pela API e pela CLI.
 | Atribuição de padrões | API verifica padrões de lista, mapa, registro e objeto, inclusive tipo qualificado, argumentos de função e campo abreviado; CLI `--ast` confere `Point(x: a) = value` com `NO_ATRIBUICAO` e `NO_PADRAO` |
 | Operadores de tipo | API verifica `is!`, `as`, tipos anuláveis aninhados, condicionais e precedência. CLI `--ast` mostra faixas de `a is! T` e `a as T ?? b`. API e CLI rejeitam relação após `is !`, nulabilidade repetida e tipo com três segmentos |
 | Unários e `super` | API verifica `++super.x`, `-super.x`, `super.f()`, precedência de prefixos e pós-fixos e formas inválidas de `super`. API e CLI verificam `-super ?? fallback` |
-| `await` e `yield` contextuais | API e CLI verificam nomes em corpos síncronos (`await.C<int>.new()`), `await f<T>[0]` em corpo assíncrono com faixas, rejeição em corpos assíncronos indevidos e restauração em funções aninhadas |
+| `await` e `yield` contextuais | API e CLI verificam nomes em corpos síncronos (`await.C<int>.new()`), `await f<T>[0]` em corpo assíncrono com faixas, rejeição em corpos assíncronos indevidos e restauração em funções aninhadas. Cobertura certificadora de marcadores e geradores na [matriz de funções](matriz-funcoes.md) |
 | Guardas em coleções e `switch` | API verifica filhos, faixas, funções em guardas e aninhamento. API e CLI distinguem guarda de variável tipificada e retomam a análise após erros. Combinações adicionais estão na matriz geral |
 | Laços em coleções e padrões | API verifica filhos e faixas de `for-in` com anotação, tipo anulável e iterável. API e CLI verificam inicializadores, padrões de objeto e retomada após erros. Combinações aninhadas adicionais estão na matriz geral |
 

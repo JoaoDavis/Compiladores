@@ -2850,7 +2850,7 @@ static void verificar_contextos_de_padroes(void) {
                       0, NO_CHAMADA);
 }
 
-static void verificar_funcoes_assincronas_e_geradoras(void) {
+static void verificar_lacunas_matriz_funcoes(void) {
     const char *fonte =
         "class async {}\n"
         "void sync(async x) {}\n"
@@ -2886,7 +2886,10 @@ static void verificar_funcoes_assincronas_e_geradoras(void) {
     };
     ResultadoLexico lexico;
     ResultadoSintatico sintatico;
-    size_t i;
+    const NoSintatico *funcao, *modificador, *corpo, *await_op, *yield_cmd, *classe;
+    const NoSintatico *parametro, *lambda, *posterior, *bloco, *print_cmd, *ret;
+    size_t i, inicio;
+    const char *trecho;
     VERIFICAR(analisar_lexico((const unsigned char *)fonte, strlen(fonte), &lexico));
     VERIFICAR(analisar_sintatico((const unsigned char *)fonte, strlen(fonte),
                                 &lexico, &sintatico));
@@ -2895,9 +2898,9 @@ static void verificar_funcoes_assincronas_e_geradoras(void) {
     for (i = 0; i < sizeof(casos) / sizeof(casos[0]); ++i) {
         const char *linha = fonte;
         for (size_t j = 1; j < casos[i].linha; ++j) linha = strchr(linha, '\n') + 1;
-        const char *trecho = strstr(linha, casos[i].trecho);
+        trecho = strstr(linha, casos[i].trecho);
         VERIFICAR(trecho);
-        size_t inicio = (size_t)(trecho - fonte);
+        inicio = (size_t)(trecho - fonte);
         const NoSintatico *no = procurar_faixa(sintatico.raiz, casos[i].tipo, inicio,
                                               inicio + strlen(casos[i].trecho));
         VERIFICAR(no && no->linha == casos[i].linha && !no->recuperado);
@@ -2906,23 +2909,146 @@ static void verificar_funcoes_assincronas_e_geradoras(void) {
             VERIFICAR(no->operador_fim == inicio + strlen(casos[i].operador));
         }
     }
+
+    trecho = "class async {}";
+    inicio = (size_t)(strstr(fonte, trecho) - fonte);
+    classe = procurar_faixa(sintatico.raiz, NO_CLASSE, inicio, inicio + strlen(trecho));
+    VERIFICAR(classe && classe->quantidade_filhos == 1);
+    VERIFICAR(texto_no(classe->filhos[0], fonte, "async"));
+
+    trecho = "void sync(async x) {}";
+    inicio = (size_t)(strstr(fonte, trecho) - fonte);
+    funcao = procurar_faixa(sintatico.raiz, NO_FUNCAO, inicio, inicio + strlen(trecho));
+    VERIFICAR(funcao && texto_no(funcao->filhos[1], fonte, "sync"));
+    parametro = funcao->filhos[2];
+    VERIFICAR(parametro && parametro->tipo == NO_PARAMETRO);
+    VERIFICAR(contem_tipo(parametro, NO_TIPO));
+    VERIFICAR(texto_no(parametro->filhos[0]->filhos[0], fonte, "async"));
+
+    trecho = "void f() async {\n"
+             "  var g = () { var await = 1; var yield = await; };\n"
+             "  await g();\n"
+             "  await for (var x in xs) yield x;\n"
+             "}";
+    inicio = (size_t)(strstr(fonte, "void f() async {") - fonte);
+    funcao = procurar_faixa(sintatico.raiz, NO_FUNCAO, inicio, inicio + strlen(trecho));
+    VERIFICAR(funcao && funcao->quantidade_filhos >= 4);
+    modificador = funcao->filhos[funcao->quantidade_filhos - 2];
+    corpo = funcao->filhos[funcao->quantidade_filhos - 1];
+    VERIFICAR(modificador->tipo == NO_MODIFICADOR_FUNCAO);
+    VERIFICAR(modificador->quantidade_filhos == 0);
+    VERIFICAR(texto_no(modificador, fonte, "async"));
+    VERIFICAR(corpo->tipo == NO_BLOCO);
+
+    trecho = "await g()";
+    inicio = (size_t)(strstr(fonte, trecho) - fonte);
+    await_op = procurar_faixa(sintatico.raiz, NO_OPERACAO, inicio, inicio + strlen(trecho));
+    VERIFICAR(await_op && await_op->quantidade_filhos == 1);
+    VERIFICAR(await_op->filhos[0]->tipo == NO_CHAMADA);
+    VERIFICAR(await_op->operador_fim - await_op->operador_inicio == 5);
+
+    trecho = "yield x;";
+    inicio = (size_t)(strstr(fonte, "await for (var x in xs) yield x;") - fonte);
+    inicio = (size_t)(strstr(fonte + inicio, "yield x;") - fonte);
+    yield_cmd = procurar_faixa(sintatico.raiz, NO_COMANDO, inicio, inicio + strlen("yield x;"));
+    VERIFICAR(yield_cmd && yield_cmd->quantidade_filhos == 1);
+    VERIFICAR(texto_no(yield_cmd->filhos[0], fonte, "x"));
+    VERIFICAR(yield_cmd->operador_fim - yield_cmd->operador_inicio == 5);
+
+    trecho = "void fluxo() async /* marcador */ * { yield /* delega */ * xs; }";
+    inicio = (size_t)(strstr(fonte, trecho) - fonte);
+    funcao = procurar_faixa(sintatico.raiz, NO_FUNCAO, inicio, inicio + strlen(trecho));
+    VERIFICAR(funcao);
+    modificador = funcao->filhos[funcao->quantidade_filhos - 2];
+    VERIFICAR(modificador->tipo == NO_MODIFICADOR_FUNCAO);
+    VERIFICAR(texto_no(modificador, fonte, "async /* marcador */ *"));
+    VERIFICAR(modificador->quantidade_filhos == 0);
+
+    trecho = "() async => await h()";
+    inicio = (size_t)(strstr(fonte, trecho) - fonte);
+    lambda = procurar_faixa(sintatico.raiz, NO_FUNCAO, inicio, inicio + strlen(trecho));
+    VERIFICAR(lambda && lambda->quantidade_filhos >= 3);
+    modificador = lambda->filhos[lambda->quantidade_filhos - 2];
+    corpo = lambda->filhos[lambda->quantidade_filhos - 1];
+    VERIFICAR(modificador->tipo == NO_MODIFICADOR_FUNCAO);
+    VERIFICAR(texto_no(modificador, fonte, "async"));
+    VERIFICAR(corpo->tipo == NO_OPERACAO);
+    VERIFICAR(corpo->operador_fim - corpo->operador_inicio == 5);
+    VERIFICAR(memcmp(fonte + corpo->operador_inicio, "await", 5) == 0);
+
+    trecho = "yield() sync* { yield 3; }";
+    inicio = (size_t)(strstr(fonte, trecho) - fonte);
+    funcao = procurar_faixa(sintatico.raiz, NO_FUNCAO, inicio, inicio + strlen(trecho));
+    VERIFICAR(funcao);
+    modificador = funcao->filhos[funcao->quantidade_filhos - 2];
+    VERIFICAR(modificador->tipo == NO_MODIFICADOR_FUNCAO);
+    VERIFICAR(texto_no(modificador, fonte, "sync*"));
     liberar_resultado_sintatico(&sintatico);
     liberar_resultado_lexico(&lexico);
 
-    fonte = "void f() async;\nvoid g() sync* => 1;\nvoid ok() { var await = 1; }";
+    fonte = "void f() async;\nvoid g() sync* => 1;\nvoid h() sync { }\n"
+            "void ok() { var await = 1; yield = 2; }";
     VERIFICAR(analisar_lexico((const unsigned char *)fonte, strlen(fonte), &lexico));
     VERIFICAR(analisar_sintatico((const unsigned char *)fonte, strlen(fonte),
                                 &lexico, &sintatico));
-    VERIFICAR(!sintatico.valido && sintatico.quantidade_erros == 2);
-    VERIFICAR(sintatico.raiz->quantidade_filhos == 3);
+    VERIFICAR(!sintatico.valido && sintatico.quantidade_erros == 3);
+    VERIFICAR(sintatico.raiz->quantidade_filhos == 4);
     VERIFICAR(sintatico.raiz->filhos[0]->recuperado);
     VERIFICAR(sintatico.raiz->filhos[1]->recuperado);
-    const NoSintatico *posterior = sintatico.raiz->filhos[2];
-    VERIFICAR(posterior->tipo == NO_FUNCAO && posterior->linha == 3);
+    VERIFICAR(sintatico.raiz->filhos[2]->recuperado);
+    modificador = sintatico.raiz->filhos[2]->filhos[
+        sintatico.raiz->filhos[2]->quantidade_filhos - 2];
+    VERIFICAR(modificador->tipo == NO_MODIFICADOR_FUNCAO && modificador->recuperado);
+    posterior = sintatico.raiz->filhos[3];
+    VERIFICAR(posterior->tipo == NO_FUNCAO && posterior->linha == 4);
     VERIFICAR(!posterior->recuperado && posterior->fim == strlen(fonte));
     VERIFICAR(contem_tipo(posterior, NO_VARIAVEL));
+    VERIFICAR(contem_tipo(posterior, NO_ATRIBUICAO));
     liberar_resultado_sintatico(&sintatico);
     liberar_resultado_lexico(&lexico);
+
+    {
+        const char *malformados =
+            "void f() async* {\n"
+            "yield;\n"
+            "print(1);\n"
+            "return;\n"
+            "}\n";
+        const char *print_txt = strstr(malformados, "print(1);");
+        const char *ret_txt = strstr(malformados, "return;");
+        VERIFICAR(analisar_lexico((const unsigned char *)malformados, strlen(malformados),
+                                  &lexico));
+        VERIFICAR(analisar_sintatico((const unsigned char *)malformados, strlen(malformados),
+                                    &lexico, &sintatico));
+        VERIFICAR(!sintatico.valido && sintatico.quantidade_erros >= 1);
+        VERIFICAR(sintatico.raiz->recuperado);
+        funcao = sintatico.raiz->filhos[0];
+        VERIFICAR(funcao->tipo == NO_FUNCAO && funcao->recuperado);
+        modificador = funcao->filhos[funcao->quantidade_filhos - 2];
+        bloco = funcao->filhos[funcao->quantidade_filhos - 1];
+        VERIFICAR(modificador->tipo == NO_MODIFICADOR_FUNCAO && !modificador->recuperado);
+        VERIFICAR(bloco->tipo == NO_BLOCO && bloco->recuperado);
+        VERIFICAR(bloco->quantidade_filhos == 3);
+        VERIFICAR(bloco->filhos[0]->tipo == NO_COMANDO && bloco->filhos[0]->recuperado);
+        print_cmd = procurar_faixa(sintatico.raiz, NO_COMANDO,
+                                   (size_t)(print_txt - malformados),
+                                   (size_t)(print_txt - malformados) + strlen("print(1);"));
+        VERIFICAR(print_cmd && !print_cmd->recuperado);
+        VERIFICAR(contem_tipo(print_cmd, NO_CHAMADA));
+        ret = procurar_faixa(sintatico.raiz, NO_RETORNO,
+                             (size_t)(ret_txt - malformados),
+                             (size_t)(ret_txt - malformados) + strlen("return;"));
+        VERIFICAR(ret && !ret->recuperado);
+        liberar_resultado_sintatico(&sintatico);
+        liberar_resultado_lexico(&lexico);
+    }
+
+    verificar_familia("void f() sync { } void ok() {}", 0, NO_FUNCAO);
+    verificar_familia("void f() async* => 1; void ok() {}", 0, NO_FUNCAO);
+    verificar_familia("void f() { var x = () sync { }; print(1); }", 0, NO_CHAMADA);
+    verificar_familia("void f() { var x = () async* => 1; print(1); }", 0, NO_CHAMADA);
+    verificar_familia("void f() { var x = () sync* { yield 1; }; }", 1, NO_FUNCAO);
+    verificar_familia("void f() async => await g();", 1, NO_MODIFICADOR_FUNCAO);
 }
 
 static void verificar_faixas_unidade(const NoSintatico *no, const char *fonte,
@@ -3225,7 +3351,7 @@ int main(int argc, char **argv) {
     verificar_campo_covariante();
     verificar_anotacao_de_diretiva();
     verificar_coberturas_restantes();
-    verificar_funcoes_assincronas_e_geradoras();
+    verificar_lacunas_matriz_funcoes();
     verificar_familia("void f() { late<T extends Unknown>() {} late(); late = x; late (A, B) par; }",
                       1, NO_ATRIBUICAO);
     verificar_familia("void f() { late const x = 0; return; }", 0, NO_RETORNO);

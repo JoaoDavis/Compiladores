@@ -36,7 +36,7 @@ indica a cobertura correspondente na API pública em
 | `outerPattern`, `patternVariableDeclaration`, `patternAssignment`, `objectPattern`. Declaração de registro, atribuição de lista, objeto com nome de campo implícito e rejeição de atribuição composta | `padroes` | [Matriz de padrões](matriz-padroes.md) |
 | `mapPattern`, `mapPatternEntry`, `patternAssignment`, `block`. Atribuição de mapa vazia ou com chave e resto, distinção de bloco e recuperação quando falta o operando direito | `atribuicao_padrao_mapa`, `recuperacao_padrao_mapa` | [Matriz de padrões](matriz-padroes.md) |
 | `expressionStatement`, `setOrMapLiteral`, `selector`, `block`. Literais de mapa e conjunto como comandos, com seletores e chaves de interpolação. Um bloco válido tem precedência quando o trecho seguinte também forma um comando | `colecao_como_comando` | `verificar_colecao_como_comando` verifica faixas, preferência por bloco e recuperação de acesso sem membro |
-| `functionBody`, `forStatement`, `yieldStatement`, `yieldEachStatement`. Geradores assíncrono e síncrono, `await for` e rejeição de gerador com corpo de seta | `funcoes` | [Matriz de comandos](matriz-comandos.md) |
+| `functionBody`, `forStatement`, `yieldStatement`, `yieldEachStatement`. Geradores assíncrono e síncrono, `await for` e rejeição de gerador com corpo de seta | `funcoes` | [Matriz de funções](matriz-funcoes.md) |
 | `listLiteral`, `setOrMapLiteral`, `forElement`, `spreadElement`, `nullAwareMapElement`. Listas tipadas, compreensão, expansão nula e entrada de mapa nula | `colecoes` | [Matriz de coleções](matriz-colecoes.md) |
 | `recordLiteral`, `recordLiteralNoConst`, `recordField`. Registro unário constante e campo nomeado. A vírgula distingue registro unário de agrupamento | `registros` | [Matriz de coleções](matriz-colecoes.md) |
 | `compoundAssignmentOperator`, `cascade`, `conditionalExpression`, `argumentPart`. Deslocamento com atribuição, cascata nula, condicional e chamada com genéricos aninhados | `expressoes` | [Matriz de expressões](matriz-expressoes.md) |
@@ -63,7 +63,7 @@ indica a cobertura correspondente na API pública em
 | `functionType`, `parameterTypeList`, `optionalParameterTypes`, `recordType`. Grupos posicionais ou nomeados e registro vazio; ambos os grupos na mesma lista são erro | `tipo_funcao_grupos` | [Matriz de tipos](matriz-tipos.md) |
 | `thisExpression`, `constructorTearoff`, `constructorInvocation`, `newExpression`. `this`, tear-off `.new` e instanciação genérica nomeada | `this_e_tearoff` | `verificar_this_e_tearoff` |
 | `nullAwareExpressionElement`, `nullAwareMapElement`, `ifElement`, `assertion`. Elemento nulo, `if` em coleção e `assert` com mensagem | `elemento_nulo_assert` | `verificar_coberturas_restantes` |
-| `awaitExpression`, `incrementOperator`, `unaryExpression`. `await` unário e incrementos prefixo/posfixo; literal após `++` é erro | `await_e_incremento` | `verificar_coberturas_restantes` |
+| `awaitExpression`, `incrementOperator`, `unaryExpression`. `await` unário e incrementos prefixo/posfixo; literal após `++` é erro | `await_e_incremento` | [Matriz de funções](matriz-funcoes.md) |
 | `extensionDeclaration`, `operator`. Extensão anônima e operadores `~`, `-`, `[]` e `[]=` | `extensao_anonima_operadores` | [Matriz de membros](matriz-membros.md) |
 | `classModifiers`, `mixinClassModifiers`, `mixinApplication`. Modificadores de classe e aplicação com vários mixins e interfaces | `modificadores_de_classe` | [Matriz de membros](matriz-membros.md) |
 | `constantPattern`, `restPattern`, `nullCheckPattern`, `nullAssertPattern`. Constantes, resto tipificado e sufixos `?`/`!` | `padroes_constantes_e_resto` | [Matriz de padrões](matriz-padroes.md) |
@@ -132,8 +132,9 @@ válido/inválido da CLI acima, da [matriz de expressões](matriz-expressoes.md)
 da [matriz de tipos](matriz-tipos.md), da
 [matriz de coleções](matriz-colecoes.md), da
 [matriz de membros](matriz-membros.md), da
-[matriz de comandos](matriz-comandos.md) ou da
-[matriz de padrões](matriz-padroes.md), executado pela suíte. Quando a AST é
+[matriz de comandos](matriz-comandos.md), da
+[matriz de padrões](matriz-padroes.md) ou da
+[matriz de funções](matriz-funcoes.md), executado pela suíte. Quando a AST é
 relevante, a coluna API da matriz indica a verificação correspondente. O
 comparador opcional com o parser do SDK amplia o corpus de expressões, sem
 substituir essa rastreabilidade.

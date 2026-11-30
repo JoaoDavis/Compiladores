@@ -9,8 +9,9 @@ identificadores da [matriz de cobertura](matriz-dart-3.6.md), da
 [matriz de tipos](matriz-tipos.md), da
 [matriz de coleções](matriz-colecoes.md), da
 [matriz de membros](matriz-membros.md), da
-[matriz de comandos](matriz-comandos.md) e da
-[matriz de padrões](matriz-padroes.md). Cada identificador nomeia um
+[matriz de comandos](matriz-comandos.md), da
+[matriz de padrões](matriz-padroes.md) e da
+[matriz de funções](matriz-funcoes.md). Cada identificador nomeia um
 par válido/inválido executado pela CLI; a coluna API da matriz geral indica
 quando filhos e faixas também são conferidos. Produções com uma única
 alternativa são exercitadas pelos mesmos casos da família.

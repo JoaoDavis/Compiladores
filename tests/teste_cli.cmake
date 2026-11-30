@@ -463,6 +463,30 @@ execute_process(COMMAND "${PROGRAMA}" "${entrada}" RESULT_VARIABLE status OUTPUT
 if(NOT status EQUAL 0 OR NOT saida MATCHES "Resultado: sintaxe valida")
     message(FATAL_ERROR "CLI rejeitou simbolo ou funcao valida: ${saida}")
 endif()
+file(WRITE "${entrada}" [=[
+class async {}
+void sync(async x) {}
+void f() async => await g();
+void g() sync* { yield* xs; }
+void h() async /* marcador */ * { await for (var x in xs) yield x; }
+void lista() sync* { var g = () async => await h(); var s = () sync* { yield 2; }; yield 1; }
+void comum() { yield !g(); var l = [await for (x in xs) x]; }
+void nomes() { var await = 1; var yield = await; yield = 2; }
+]=])
+execute_process(COMMAND "${PROGRAMA}" --ast "${entrada}" TIMEOUT 10
+    RESULT_VARIABLE status OUTPUT_VARIABLE saida)
+if(NOT status STREQUAL "0" OR NOT saida MATCHES "Resultado: sintaxe valida"
+   OR NOT saida MATCHES "NO_MODIFICADOR_FUNCAO \\[[0-9]+,[0-9]+\\)"
+   OR NOT saida MATCHES "NO_OPERACAO \\[[0-9]+,[0-9]+\\) operador=\\[[0-9]+,[0-9]+\\)"
+   OR NOT saida MATCHES "NO_COMANDO \\[[0-9]+,[0-9]+\\) operador=\\[[0-9]+,[0-9]+\\)"
+   OR NOT saida MATCHES "NO_FOR \\[[0-9]+,[0-9]+\\) operador=\\[[0-9]+,[0-9]+\\)"
+   OR NOT saida MATCHES "NO_CLASSE \\[[0-9]+,[0-9]+\\)"
+   OR NOT saida MATCHES "NO_VARIAVEL \\[[0-9]+,[0-9]+\\)"
+   OR NOT saida MATCHES "NO_ATRIBUICAO \\[[0-9]+,[0-9]+\\) operador="
+   OR NOT saida MATCHES "NO_COLECAO \\[[0-9]+,[0-9]+\\)")
+    message(FATAL_ERROR "CLI --ast nao mostrou funcoes assincronas e geradores: ${saida}")
+endif()
+
 file(WRITE "${entrada}" "void f() async => await g();")
 execute_process(COMMAND "${PROGRAMA}" --ast "${entrada}"
     RESULT_VARIABLE status OUTPUT_VARIABLE saida)
@@ -483,14 +507,42 @@ if(NOT status EQUAL 0 OR NOT saida MATCHES "Resultado: sintaxe valida"
     message(FATAL_ERROR "CLI nao preservou as faixas dos geradores: ${saida}")
 endif()
 
-file(WRITE "${entrada}" "void f() async; void g() sync* => 1; void ok() { var await = 1; }")
-execute_process(COMMAND "${PROGRAMA}" --ast "${entrada}"
+file(WRITE "${entrada}" [=[
+void f() async;
+void g() sync* => 1;
+void h() sync { }
+void ok() { var await = 1; yield = 2; }
+]=])
+execute_process(COMMAND "${PROGRAMA}" --ast "${entrada}" TIMEOUT 10
     RESULT_VARIABLE status OUTPUT_VARIABLE saida)
-if(NOT status EQUAL 0 OR NOT saida MATCHES "Resultado: sintaxe invalida"
+string(REGEX MATCH "${padrao_diagnosticos}" diagnosticos "${saida}")
+if(NOT status STREQUAL "0" OR NOT saida MATCHES "Resultado: sintaxe invalida"
    OR NOT saida MATCHES "corpo de funcao modificada"
    OR NOT saida MATCHES "Gerador exige corpo em bloco"
-   OR NOT saida MATCHES "NO_VARIAVEL \\[49,63\\)")
-    message(FATAL_ERROR "CLI nao recuperou os corpos malformados: ${saida}")
+   OR NOT saida MATCHES "Gerador sincrono exige asterisco"
+   OR NOT diagnosticos MATCHES "\n1 *\\|"
+   OR NOT diagnosticos MATCHES "\n2 *\\|"
+   OR NOT diagnosticos MATCHES "\n3 *\\|"
+   OR diagnosticos MATCHES "\n4 *\\|"
+   OR NOT saida MATCHES "NO_MODIFICADOR_FUNCAO \\[[0-9]+,[0-9]+\\) recuperado"
+   OR NOT saida MATCHES "NO_VARIAVEL \\[[0-9]+,[0-9]+\\)"
+   OR saida MATCHES "NO_VARIAVEL \\[[0-9]+,[0-9]+\\) recuperado"
+   OR NOT saida MATCHES "NO_ATRIBUICAO \\[[0-9]+,[0-9]+\\)"
+   OR saida MATCHES "NO_ATRIBUICAO \\[[0-9]+,[0-9]+\\) recuperado")
+    message(FATAL_ERROR "CLI --ast nao recuperou corpos malformados preservando ok: ${saida}")
+endif()
+
+file(WRITE "${entrada}" "void f() async* { yield; print(1); return; }")
+execute_process(COMMAND "${PROGRAMA}" --ast "${entrada}" TIMEOUT 10
+    RESULT_VARIABLE status OUTPUT_VARIABLE saida)
+if(NOT status STREQUAL "0" OR NOT saida MATCHES "Resultado: sintaxe invalida"
+   OR NOT saida MATCHES "Expressao esperada"
+   OR NOT saida MATCHES "NO_COMANDO \\[[0-9]+,[0-9]+\\)[^\r\n]*recuperado"
+   OR NOT saida MATCHES "NO_CHAMADA \\[[0-9]+,[0-9]+\\)"
+   OR saida MATCHES "NO_CHAMADA \\[[0-9]+,[0-9]+\\) recuperado"
+   OR NOT saida MATCHES "NO_RETORNO \\[[0-9]+,[0-9]+\\)"
+   OR saida MATCHES "NO_RETORNO \\[[0-9]+,[0-9]+\\) recuperado")
+    message(FATAL_ERROR "CLI --ast nao recuperou yield incompleto preservando retorno: ${saida}")
 endif()
 
 file(WRITE "${entrada}" "void f() { var await = 1; var yield = await; yield = 2; }")

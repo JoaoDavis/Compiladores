@@ -119,8 +119,8 @@ verificar_par(switch [=[void f() { switch (v) { case [var x, ...] when x > 0: br
     [=[void f() { switch (v) { case [var x] when : break; } }]=] "NO_GUARDA")
 verificar_par(padroes [=[void f() { var (x, y) = v; [x, y] = v; if (v case C(:var x)) f(); }]=]
     [=[void f() { [x, y] += v; }]=] "NO_PADRAO")
-verificar_par(funcoes [=[void f() async* { await for (var x in xs) yield x; } void g() sync* { yield* xs; }]=]
-    [=[void f() async* => xs;]=] "NO_MODIFICADOR_FUNCAO")
+verificar_par(funcoes [=[void f() async => await g(); void g() async* { await for (var x in xs) yield x; } void h() sync* { yield* xs; } void nomes() { var await = 1; }]=]
+    [=[void f() async* => xs; void ok() { var await = 1; }]=] "NO_MODIFICADOR_FUNCAO" "NO_OPERACAO" "NO_FOR" "NO_COMANDO" "NO_VARIAVEL")
 verificar_par(colecoes [=[var x = <T>[for (var x in xs) x, ...?ys]; var y = {?key: ?value};]=]
     [=[var x = [...];]=] "NO_COLECAO")
 verificar_par(registros [=[var a = const (1,); var b = (name: 2,);]=]

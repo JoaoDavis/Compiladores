@@ -12,11 +12,11 @@ pela CLI.
 | `localVariableDeclaration` | API confere `late final`, `const`, padrão `var [a, b] = …` e faixas via `procurar_faixa`. CLI `--ast` exige `NO_VARIAVEL`; pares `late_local` / `const_local` na matriz geral |
 | `localFunctionDeclaration` | `verificar_lacunas_matriz_comandos` confere `int local(int x) { return x; }` como `NO_FUNCAO` aninhada com `NO_RETORNO`. CLI `--ast` exige `NO_FUNCAO` no corpo |
 | `ifStatement` / `ifCase` | API verifica condição, `NO_PADRAO`, `NO_GUARDA`, ramos `then`/`else` e faixas. Matriz CLI `comandos`; CLI `--ast` exige `NO_IF` |
-| `forStatement` / `await for` | API confere laço clássico, `for-in` e faixa do operador `await`. Pares `inicializador_for` / `prefixo_for_in` / `funcoes`. CLI `--ast` exige `NO_FOR` |
+| `forStatement` / `await for` | API confere laço clássico, `for-in` e faixa do operador `await`. Pares `inicializador_for` / `prefixo_for_in` / `funcoes`. CLI `--ast` exige `NO_FOR`. Cobertura detalhada de geradores e `await` na [matriz de funções](matriz-funcoes.md) |
 | `whileStatement` / `doStatement` | API e matriz `comandos` / `rotulos_e_assert` cobrem `while`, `do-while` e condição ausente. CLI `--ast` exige `NO_WHILE` |
 | `switchStatement` | API confere casos com guarda, rótulos e `default`. Pares `switch` / `switch_expressao_comando`. CLI `--ast` exige `NO_SWITCH`. Cobertura detalhada de padrões e guardas na [matriz de padrões](matriz-padroes.md) |
 | `tryStatement` / `on` / `catch` / `finally` | API cobre `on`+`catch`+`finally`, só `on` e só `catch` com filhos `NO_CASE`. Matriz `excecoes`. CLI `--ast` exige `NO_TRY` |
-| `break` / `continue` / `rethrow` / `assert` / `yield` | API verifica rótulos, `assert` com mensagem, `yield`/`yield*` (faixa do operador) e comando-expressão. Pares `rotulos_e_assert` / `elemento_nulo_assert` / `funcoes`. CLI `--ast` exige `NO_COMANDO` |
+| `break` / `continue` / `rethrow` / `assert` / `yield` | API verifica rótulos, `assert` com mensagem, `yield`/`yield*` (faixa do operador) e comando-expressão. Pares `rotulos_e_assert` / `elemento_nulo_assert` / `funcoes`. CLI `--ast` exige `NO_COMANDO`. Detalhes de `yield` e marcadores na [matriz de funções](matriz-funcoes.md) |
 | `returnStatement` | API e CLI `--ast` conferem `NO_RETORNO` e preservação após erros no bloco |
 | Nível superior | API rejeita `while (true) {}` com `NO_RECUPERADO`. CLI diagnostica `if` no nível superior como declaração esperada |
 | Recuperação | `verificar_recuperacao_de_comandos` e `verificar_lacunas_matriz_comandos` exigem variável/`do-while`/`try`/`assert` recuperados, `return` íntegro e `void g()` posterior. CLI `--ast` marca recuperados e preserva `NO_RETORNO` / `NO_FUNCAO` |
