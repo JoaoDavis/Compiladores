@@ -74,7 +74,7 @@ doc.text("Data de apresentação do grupo: 01/12/2026", { align: "center" });
 doc.moveDown(1.2);
 doc.font("Helvetica-Bold").fontSize(18).text("Relatório Técnico", { align: "center" });
 doc.moveDown(0.3);
-doc.font("Helvetica-Bold").fontSize(14).text("Front-end de Compilador para Dart 3.6", { align: "center" });
+doc.font("Helvetica-Bold").fontSize(14).text("Compilador para Dart 3.6", { align: "center" });
 doc.font("Helvetica").fontSize(11).text("Análise léxica, sintática e semântica em C11", { align: "center" });
 doc.moveDown(1.4);
 doc.font("Helvetica-Bold").fontSize(12).text("Integrantes do grupo", { align: "center" });
@@ -96,7 +96,7 @@ doc.addPage();
 
 h1("1. Introdução e objetivo");
 p(
-  "Este relatório descreve a implementação de um front-end de compilador para a linguagem Dart, versão 3.6, desenvolvido em C11 como parte da Atividade Autoinstrucional da disciplina de Compiladores. O programa recebe um arquivo-fonte .dart por argumento de linha de comando e executa, em sequência, as três primeiras fases clássicas de um compilador: análise léxica, análise sintática e análise semântica."
+  "Este relatório descreve a implementação de um compilador para a linguagem Dart, versão 3.6, desenvolvido em C11 como parte da Atividade Autoinstrucional da disciplina de Compiladores. O programa recebe um arquivo-fonte .dart por argumento de linha de comando e executa, em sequência, as três primeiras fases clássicas de um compilador: análise léxica, análise sintática e análise semântica."
 );
 p(
   "A saída no terminal inclui a lista de tokens reconhecidos, o diagnóstico sintático (com opção de impressão da AST via --ast) e, quando a unidade for léxica e sintaticamente válida, a verificação semântica básica com emissão de erros. O trabalho consolida, na prática, os conceitos exigidos no enunciado da AAI sem chegar à geração de código."
@@ -271,7 +271,7 @@ bullet(
 bullet("Coordenação do grupo e histórico de commits individuais no GitHub, exigidos pelo enunciado.");
 
 h1("10. Limitações da implementação");
-bullet("Sem geração de código intermediário ou nativo; o produto é um front-end de análise.");
+bullet("Sem geração de código intermediário ou nativo; o produto cobre as fases de análise.");
 bullet("Sem resolução real de bibliotecas, URIs ou multiarquivo.");
 bullet("Sem coluna nos diagnósticos (apenas linha).");
 bullet("Sem inferência de tipos a partir do inicializador; var é tratado como dynamic.");

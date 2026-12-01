@@ -1,4 +1,4 @@
-# Compilador Dart 3.6 (front-end)
+# Compilador Dart 3.6
 
 Analisador léxico, sintático e semântico de **Dart 3.6** em **C11**, para a AAI da disciplina de Compiladores.
 
