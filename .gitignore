@@ -2,3 +2,5 @@ build/
 *.exe
 *.obj
 *.pdb
+node_modules/
+docs/relatorio/node_modules/
