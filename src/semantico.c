@@ -32,6 +32,7 @@ typedef struct {
     int falhou_memoria;
     const char *tipo_retorno_atual;
     const char *dono_tipo_atual;
+    const char *dono_funcao_atual;
     AssinaturaParams *assinaturas;
     size_t quantidade_assinaturas;
     size_t capacidade_assinaturas;
@@ -438,6 +439,8 @@ static int declarar(Analise *a, const NoSintatico *nome, const char *categoria,
         const char *dono = NULL;
         if (categoria && strcmp(categoria, "membro") == 0)
             dono = a->dono_tipo_atual;
+        else if (categoria && strcmp(categoria, "parametro") == 0)
+            dono = a->dono_funcao_atual;
         if (!acrescentar_simbolo(a->resultado, texto, categoria, tipo, dono,
                                  nome->linha, nome->inicio, tamanho)) {
             free(texto);
@@ -519,9 +522,27 @@ static void resolver_tipo(Analise *a, const NoSintatico *no) {
         resolver_tipo(a, no->filhos[i]);
 }
 
+static int eh_espaco(unsigned char c) {
+    return c == ' ' || c == '\t' || c == '\n' || c == '\r';
+}
+
 static char *texto_tipo_anotado(Analise *a, const NoSintatico *tipo) {
+    size_t i, j, n;
+    char *texto;
     if (!tipo || tipo->fim <= tipo->inicio) return NULL;
-    return duplicar_faixa(a, tipo->inicio, tipo->fim - tipo->inicio);
+    n = tipo->fim - tipo->inicio;
+    texto = malloc(n + 1);
+    if (!texto) {
+        a->falhou_memoria = 1;
+        return NULL;
+    }
+    for (i = 0, j = 0; i < n; ++i) {
+        unsigned char c = a->entrada[tipo->inicio + i];
+        if (eh_espaco(c)) continue;
+        texto[j++] = (char)c;
+    }
+    texto[j] = '\0';
+    return texto;
 }
 
 static char *resolver_e_texto_tipo(Analise *a, const NoSintatico *tipo) {
@@ -532,10 +553,6 @@ static char *resolver_e_texto_tipo(Analise *a, const NoSintatico *tipo) {
     texto = texto_tipo_anotado(a, tipo);
     if (!texto) a->falhou_memoria = 1;
     return texto;
-}
-
-static int eh_espaco(unsigned char c) {
-    return c == ' ' || c == '\t' || c == '\n' || c == '\r';
 }
 
 static int faixa_tem_palavra(const Analise *a, size_t inicio, size_t fim,
@@ -941,6 +958,7 @@ static void percorrer_funcao_ou_membro(Analise *a, const NoSintatico *no) {
     const NoSintatico *params = NULL;
     const char *categoria;
     const char *retorno_anterior = a->tipo_retorno_atual;
+    const char *dono_funcao_anterior = a->dono_funcao_atual;
     size_t assinatura_anterior = a->assinatura_atual;
     char *texto_retorno = NULL;
     size_t i;
@@ -957,8 +975,11 @@ static void percorrer_funcao_ou_membro(Analise *a, const NoSintatico *no) {
         size_t antes = a->resultado->quantidade_simbolos;
         categoria = categoria_rotulo_funcao(a, no, nome);
         declarar(a, nome, categoria, NULL);
-        if (a->resultado->quantidade_simbolos > antes)
+        if (a->resultado->quantidade_simbolos > antes) {
             indice_funcao = a->resultado->quantidade_simbolos - 1;
+            a->dono_funcao_atual =
+                a->resultado->simbolos[indice_funcao].nome;
+        }
     }
 
     for (i = 0; i < no->quantidade_filhos; ++i) {
@@ -998,6 +1019,7 @@ static void percorrer_funcao_ou_membro(Analise *a, const NoSintatico *no) {
         if (!empilhar(a)) {
             desempilhar(a);
             a->tipo_retorno_atual = retorno_anterior;
+            a->dono_funcao_atual = dono_funcao_anterior;
             a->assinatura_atual = assinatura_anterior;
             free(texto_retorno);
             return;
@@ -1022,6 +1044,7 @@ static void percorrer_funcao_ou_membro(Analise *a, const NoSintatico *no) {
     }
     desempilhar(a);
     a->tipo_retorno_atual = retorno_anterior;
+    a->dono_funcao_atual = dono_funcao_anterior;
     a->assinatura_atual = assinatura_anterior;
     free(texto_retorno);
 }
@@ -1265,15 +1288,19 @@ int analisar_semantico(const unsigned char *entrada, size_t tamanho,
                        const ResultadoSintatico *sintatico,
                        ResultadoSemantico *resultado) {
     Analise analise;
-    (void)lexico;
     if (!resultado) return 0;
     zerar(resultado);
+    if (!sintatico || !sintatico->valido ||
+        (lexico && lexico->quantidade_erros > 0)) {
+        resultado->valido = 0;
+        return 1;
+    }
     if (!semear_ambiente_embutido(resultado)) {
         liberar_resultado_semantico(resultado);
         return 0;
     }
     resultado->valido = 1;
-    if (!sintatico || !sintatico->raiz) return 1;
+    if (!sintatico->raiz) return 1;
 
     analise.entrada = entrada;
     analise.tamanho = tamanho;
@@ -1284,6 +1311,7 @@ int analisar_semantico(const unsigned char *entrada, size_t tamanho,
     analise.falhou_memoria = 0;
     analise.tipo_retorno_atual = NULL;
     analise.dono_tipo_atual = NULL;
+    analise.dono_funcao_atual = NULL;
     analise.assinaturas = NULL;
     analise.quantidade_assinaturas = 0;
     analise.capacidade_assinaturas = 0;

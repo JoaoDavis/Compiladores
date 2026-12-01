@@ -387,6 +387,43 @@ static void verificar_parametro_com_tipo_anotado(void) {
     analisar_fonte(fonte, &lexico, &sintatico, &semantico);
     VERIFICAR(semantico.valido);
     VERIFICAR(simbolo_tem_tipo(&semantico, "p", "parametro", "int"));
+    VERIFICAR(simbolo_tem_dono(&semantico, "p", "parametro", "f"));
+    liberar_resultado_semantico(&semantico);
+    liberar_resultado_sintatico(&sintatico);
+    liberar_resultado_lexico(&lexico);
+}
+
+static void verificar_omite_analise_em_sintaxe_invalida(void) {
+    const char *fonte = "void main( {}";
+    ResultadoLexico lexico;
+    ResultadoSintatico sintatico;
+    ResultadoSemantico semantico;
+    VERIFICAR(analisar_lexico((const unsigned char *)fonte, strlen(fonte),
+                              &lexico));
+    VERIFICAR(analisar_sintatico((const unsigned char *)fonte, strlen(fonte),
+                                 &lexico, &sintatico));
+    VERIFICAR(!sintatico.valido);
+    VERIFICAR(analisar_semantico((const unsigned char *)fonte, strlen(fonte),
+                                 &lexico, &sintatico, &semantico));
+    VERIFICAR(!semantico.valido);
+    VERIFICAR(semantico.quantidade_simbolos == 0);
+    VERIFICAR(semantico.quantidade_erros == 0);
+    liberar_resultado_semantico(&semantico);
+    liberar_resultado_sintatico(&sintatico);
+    liberar_resultado_lexico(&lexico);
+}
+
+static void verificar_identidade_tipo_ignora_espacos(void) {
+    const char *fonte =
+        "void main() { List<int> a; List< int> b; a = b; }\n";
+    ResultadoLexico lexico;
+    ResultadoSintatico sintatico;
+    ResultadoSemantico semantico;
+    analisar_fonte(fonte, &lexico, &sintatico, &semantico);
+    VERIFICAR(semantico.valido);
+    VERIFICAR(!contem_erro(&semantico, "tipo_incompativel"));
+    VERIFICAR(simbolo_tem_tipo(&semantico, "a", "variavel", "List<int>"));
+    VERIFICAR(simbolo_tem_tipo(&semantico, "b", "variavel", "List<int>"));
     liberar_resultado_semantico(&semantico);
     liberar_resultado_sintatico(&sintatico);
     liberar_resultado_lexico(&lexico);
@@ -621,6 +658,8 @@ int main(void) {
     verificar_tipo_local_e_argumento_nao_resolvido();
     verificar_var_sem_anotacao_eh_dynamic();
     verificar_parametro_com_tipo_anotado();
+    verificar_omite_analise_em_sintaxe_invalida();
+    verificar_identidade_tipo_ignora_espacos();
     verificar_limite_parametro_tipo_nao_resolvido();
     verificar_atribuicao_int_vs_bool_incompativel();
     verificar_atribuicao_var_vs_bool_compativel();
