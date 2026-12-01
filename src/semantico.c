@@ -31,6 +31,7 @@ typedef struct {
     size_t capacidade_pilha;
     int falhou_memoria;
     const char *tipo_retorno_atual;
+    const char *dono_tipo_atual;
     AssinaturaParams *assinaturas;
     size_t quantidade_assinaturas;
     size_t capacidade_assinaturas;
@@ -47,7 +48,8 @@ static void zerar(ResultadoSemantico *resultado) {
 
 static int acrescentar_simbolo(ResultadoSemantico *resultado, const char *nome,
                                const char *categoria, const char *tipo,
-                               size_t linha, size_t inicio, size_t tamanho) {
+                               const char *dono, size_t linha, size_t inicio,
+                               size_t tamanho) {
     EntradaSimbolo *novo;
     EntradaSimbolo *lista = realloc(resultado->simbolos,
         (resultado->quantidade_simbolos + 1) * sizeof *lista);
@@ -59,6 +61,7 @@ static int acrescentar_simbolo(ResultadoSemantico *resultado, const char *nome,
     if (novo->nome) memcpy(novo->nome, nome, strlen(nome) + 1);
     novo->categoria = categoria;
     novo->tipo = NULL;
+    novo->dono = NULL;
     if (tipo) {
         novo->tipo = malloc(strlen(tipo) + 1);
         if (!novo->tipo) {
@@ -67,6 +70,17 @@ static int acrescentar_simbolo(ResultadoSemantico *resultado, const char *nome,
             return 0;
         }
         memcpy(novo->tipo, tipo, strlen(tipo) + 1);
+    }
+    if (dono) {
+        novo->dono = malloc(strlen(dono) + 1);
+        if (!novo->dono) {
+            free(novo->nome);
+            free(novo->tipo);
+            novo->nome = NULL;
+            novo->tipo = NULL;
+            return 0;
+        }
+        memcpy(novo->dono, dono, strlen(dono) + 1);
     }
     novo->linha = linha;
     novo->inicio = inicio;
@@ -79,7 +93,7 @@ static int semear_ambiente_embutido(ResultadoSemantico *resultado) {
     size_t i;
     for (i = 0; i < sizeof AMBIENTE_EMBUTIDO / sizeof AMBIENTE_EMBUTIDO[0]; ++i) {
         if (!acrescentar_simbolo(resultado, AMBIENTE_EMBUTIDO[i], "embutido",
-                                 NULL, 0, 0, 0))
+                                 NULL, NULL, 0, 0, 0))
             return 0;
     }
     return 1;
@@ -420,11 +434,16 @@ static int declarar(Analise *a, const NoSintatico *nome, const char *categoria,
         a->falhou_memoria = 1;
         return 0;
     }
-    if (!acrescentar_simbolo(a->resultado, texto, categoria, tipo,
-                             nome->linha, nome->inicio, tamanho)) {
-        free(texto);
-        a->falhou_memoria = 1;
-        return 0;
+    {
+        const char *dono = NULL;
+        if (categoria && strcmp(categoria, "membro") == 0)
+            dono = a->dono_tipo_atual;
+        if (!acrescentar_simbolo(a->resultado, texto, categoria, tipo, dono,
+                                 nome->linha, nome->inicio, tamanho)) {
+            free(texto);
+            a->falhou_memoria = 1;
+            return 0;
+        }
     }
     free(texto);
     indice = a->resultado->quantidade_simbolos - 1;
@@ -1089,11 +1108,26 @@ static const char *categoria_tipo(TipoNoSintatico tipo) {
 static void percorrer_declaracao_tipo(Analise *a, const NoSintatico *no) {
     const NoSintatico *nome = nome_declarado(no);
     const char *categoria = categoria_tipo(no->tipo);
+    const char *dono_anterior = a->dono_tipo_atual;
+    char *texto_dono = NULL;
     size_t i;
     int apos_nome = 0;
 
     if (nome && categoria) declarar(a, nome, categoria, NULL);
-    if (!empilhar(a)) return;
+    if (nome) {
+        size_t tamanho = nome->fim - nome->inicio;
+        texto_dono = duplicar_faixa(a, nome->inicio, tamanho);
+        if (!texto_dono) {
+            a->falhou_memoria = 1;
+            return;
+        }
+        a->dono_tipo_atual = texto_dono;
+    }
+    if (!empilhar(a)) {
+        a->dono_tipo_atual = dono_anterior;
+        free(texto_dono);
+        return;
+    }
 
     for (i = 0; i < no->quantidade_filhos; ++i) {
         const NoSintatico *filho = no->filhos[i];
@@ -1127,6 +1161,8 @@ static void percorrer_declaracao_tipo(Analise *a, const NoSintatico *no) {
             percorrer_variavel(a, filho, "membro");
     }
     desempilhar(a);
+    a->dono_tipo_atual = dono_anterior;
+    free(texto_dono);
 }
 
 static void percorrer_bloco(Analise *a, const NoSintatico *no) {
@@ -1247,6 +1283,7 @@ int analisar_semantico(const unsigned char *entrada, size_t tamanho,
     analise.capacidade_pilha = 0;
     analise.falhou_memoria = 0;
     analise.tipo_retorno_atual = NULL;
+    analise.dono_tipo_atual = NULL;
     analise.assinaturas = NULL;
     analise.quantidade_assinaturas = 0;
     analise.capacidade_assinaturas = 0;
@@ -1274,6 +1311,7 @@ void liberar_resultado_semantico(ResultadoSemantico *resultado) {
     for (i = 0; i < resultado->quantidade_simbolos; ++i) {
         free(resultado->simbolos[i].nome);
         free(resultado->simbolos[i].tipo);
+        free(resultado->simbolos[i].dono);
     }
     free(resultado->simbolos);
     free(resultado->erros);

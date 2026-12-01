@@ -47,6 +47,13 @@ static int simbolo_tem_tipo(const ResultadoSemantico *r, const char *nome,
     return strcmp(e->tipo, tipo) == 0;
 }
 
+static int simbolo_tem_dono(const ResultadoSemantico *r, const char *nome,
+                            const char *categoria, const char *dono) {
+    const EntradaSimbolo *e = buscar_simbolo(r, nome, categoria);
+    if (!e || !e->dono || !dono) return 0;
+    return strcmp(e->dono, dono) == 0;
+}
+
 static int contem_erro(const ResultadoSemantico *r, const char *codigo) {
     size_t i;
     for (i = 0; i < r->quantidade_erros; ++i) {
@@ -229,6 +236,59 @@ static void verificar_membro_de_classe(void) {
     VERIFICAR(contem_simbolo(&semantico, "C", "classe"));
     VERIFICAR(simbolo_tem_tipo(&semantico, "x", "membro", "int"));
     VERIFICAR(simbolo_tem_tipo(&semantico, "m", "membro", "void"));
+    VERIFICAR(simbolo_tem_dono(&semantico, "x", "membro", "C"));
+    VERIFICAR(simbolo_tem_dono(&semantico, "m", "membro", "C"));
+    liberar_resultado_semantico(&semantico);
+    liberar_resultado_sintatico(&sintatico);
+    liberar_resultado_lexico(&lexico);
+}
+
+static void verificar_membro_de_enum(void) {
+    const char *fonte = "enum E { a, b } void main() {}";
+    ResultadoLexico lexico;
+    ResultadoSintatico sintatico;
+    ResultadoSemantico semantico;
+    analisar_fonte(fonte, &lexico, &sintatico, &semantico);
+    VERIFICAR(contem_simbolo(&semantico, "E", "enum"));
+    VERIFICAR(contem_simbolo(&semantico, "a", "membro"));
+    VERIFICAR(contem_simbolo(&semantico, "b", "membro"));
+    VERIFICAR(simbolo_tem_dono(&semantico, "a", "membro", "E"));
+    VERIFICAR(simbolo_tem_dono(&semantico, "b", "membro", "E"));
+    liberar_resultado_semantico(&semantico);
+    liberar_resultado_sintatico(&sintatico);
+    liberar_resultado_lexico(&lexico);
+}
+
+/* A2 registra membros e resolve o receptor; nao emite membro_ausente nem arity. */
+static void verificar_registra_membro_sem_checar_seletor(void) {
+    const char *fonte =
+        "class C { int x; void m() {} }\n"
+        "void main() { C c; c.x; c.y; c.m(); c.m(1); }\n";
+    ResultadoLexico lexico;
+    ResultadoSintatico sintatico;
+    ResultadoSemantico semantico;
+    analisar_fonte(fonte, &lexico, &sintatico, &semantico);
+    VERIFICAR(semantico.valido);
+    VERIFICAR(semantico.quantidade_erros == 0);
+    VERIFICAR(simbolo_tem_tipo(&semantico, "c", "variavel", "C"));
+    VERIFICAR(simbolo_tem_dono(&semantico, "x", "membro", "C"));
+    VERIFICAR(simbolo_tem_dono(&semantico, "m", "membro", "C"));
+    VERIFICAR(!contem_erro(&semantico, "membro_ausente"));
+    VERIFICAR(!contem_erro(&semantico, "nao_declarado"));
+    liberar_resultado_semantico(&semantico);
+    liberar_resultado_sintatico(&sintatico);
+    liberar_resultado_lexico(&lexico);
+}
+
+static void verificar_seletor_receptor_nao_declarado(void) {
+    const char *fonte = "class C { int x; } void main() { c.x; }";
+    ResultadoLexico lexico;
+    ResultadoSintatico sintatico;
+    ResultadoSemantico semantico;
+    analisar_fonte(fonte, &lexico, &sintatico, &semantico);
+    VERIFICAR(!semantico.valido);
+    VERIFICAR(contem_erro(&semantico, "nao_declarado"));
+    VERIFICAR(!contem_erro(&semantico, "membro_ausente"));
     liberar_resultado_semantico(&semantico);
     liberar_resultado_sintatico(&sintatico);
     liberar_resultado_lexico(&lexico);
@@ -552,6 +612,9 @@ int main(void) {
     verificar_sombra_em_escopos_distintos();
     verificar_parametro_tipo();
     verificar_membro_de_classe();
+    verificar_membro_de_enum();
+    verificar_registra_membro_sem_checar_seletor();
+    verificar_seletor_receptor_nao_declarado();
     verificar_tipo_embutido_anotado();
     verificar_tipo_nao_resolvido();
     verificar_identidade_anulavel_e_genericos();

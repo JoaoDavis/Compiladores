@@ -16,6 +16,7 @@ typedef struct {
     char *nome;
     const char *categoria;
     char *tipo;
+    char *dono; /* nome do tipo dono quando categoria e membro (ou NULL) */
     size_t linha;
     size_t inicio, tamanho;
 } EntradaSimbolo;
