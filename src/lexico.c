@@ -377,7 +377,7 @@ void imprimir_resultado_lexico(const unsigned char *entrada, const ResultadoLexi
         putchar('\n');
     }
     puts("\nLinha | Codigo | Lexema | Mensagem");
-    if (!r->quantidade_erros) puts("Nenhum erro léxico");
+    if (!r->quantidade_erros) puts("Nenhum erro lexico");
     for (i=0;i<r->quantidade_erros;++i) {
         const ErroLexico *e=&r->erros[i];
         imprimir_linha(e->linha); printf(" | %s | ",e->codigo);

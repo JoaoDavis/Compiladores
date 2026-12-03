@@ -44,7 +44,7 @@ Exibir no terminal uma linha por erro, nesta ordem de colunas:
 |---:|---|---|---|
 | 1 | CARACTERE_INVALIDO | `§` | Caractere não reconhecido |
 
-Registrar os erros encontrados e continuar a análise até o fim do arquivo sempre que possível. Quando não houver erros, exibir uma mensagem explícita, como “Nenhum erro léxico”.
+Registrar os erros encontrados e continuar a análise até o fim do arquivo sempre que possível. Quando não houver erros, exibir uma mensagem explícita, como “Nenhum erro lexico”.
 
 Quebras de linha presentes em um lexema devem aparecer escapadas na tabela, por exemplo como `\n`, para que cada registro ocupe uma linha no terminal.
 
