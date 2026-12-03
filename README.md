@@ -4,30 +4,60 @@ Analisador léxico, sintático e semântico de **Dart 3.6** em **C11**, para a A
 
 **Integrantes:** André Gonçalves Borges · João David Oliveira de Carvalho · Samuel Felipe de Freitas Vidal · Solon Rios Soares
 
-## Compilação
+## Windows no terminal do VS Code (PowerShell)
 
-Requisitos: CMake ≥ 3.16, compilador C11 (GCC/Clang/MSVC), opcionalmente Ninja.
+Abra a pasta do projeto no VS Code e execute os comandos na raiz, onde fica o `CMakeLists.txt`. Para compilar com MinGW, tenha `gcc` disponível no `PATH`.
+
+```powershell
+New-Item -ItemType Directory -Force .\build | Out-Null
+gcc -std=c11 -I include src/principal.c src/arquivo.c src/lexico.c src/sintatico.c src/semantico.c -o .\build\leitor_arquivo_txt.exe
+```
+
+Use o `.exe` recém-compilado para analisar os exemplos `.dart`.
+
+```powershell
+.\build\leitor_arquivo_txt.exe .\demo\correto.dart
+.\build\leitor_arquivo_txt.exe .\demo\erro_lexico.dart
+.\build\leitor_arquivo_txt.exe .\demo\erro_sintatico.dart
+.\build\leitor_arquivo_txt.exe .\demo\erro_semantico.dart
+.\build\leitor_arquivo_txt.exe --ast .\demo\correto.dart
+```
+
+O primeiro exemplo deve indicar semântica válida. Os três seguintes devem exibir o diagnóstico da fase indicada pelo nome do arquivo. O último comando também imprime a árvore sintática.
+
+### Compilação com CMake no Windows
+
+Com CMake ≥ 3.16 e `mingw32-make` também no `PATH`, você pode compilar o executável pelo CMake.
+
+```powershell
+cmake -S . -B build/mingw -G 'MinGW Makefiles' -DBUILD_TESTING=OFF
+cmake --build build/mingw
+.\build\mingw\leitor_arquivo_txt.exe .\demo\correto.dart
+```
+
+## Linux e macOS
+
+Requisitos de compilação com CMake ≥ 3.16 e um compilador C11, como GCC ou Clang.
 
 ```bash
 cmake -S . -B build/suite-a2
 cmake --build build/suite-a2
 ```
 
-O executável gerado é `leitor_arquivo_txt` (ou `leitor_arquivo_txt.exe` no Windows).
-
-## Execução
-
-```bash
-./build/suite-a2/leitor_arquivo_txt [--ast] <arquivo.dart>
-```
-
-Exemplos de demonstração:
+Para analisar os exemplos, execute os comandos abaixo na raiz do projeto.
 
 ```bash
 ./build/suite-a2/leitor_arquivo_txt demo/correto.dart
 ./build/suite-a2/leitor_arquivo_txt demo/erro_lexico.dart
 ./build/suite-a2/leitor_arquivo_txt demo/erro_sintatico.dart
 ./build/suite-a2/leitor_arquivo_txt demo/erro_semantico.dart
+./build/suite-a2/leitor_arquivo_txt --ast demo/correto.dart
+```
+
+Para rodar a suíte de testes após a compilação, use o diretório do build.
+
+```bash
+(cd build/suite-a2 && ctest --output-on-failure)
 ```
 
 ## Estrutura geral do código
@@ -85,12 +115,6 @@ O diagrama abaixo mostra a passagem dos dados entre os principais processos do p
 ```
 
 Em resumo: o leitor obtém os bytes do arquivo, o lexer os classifica em tokens, o parser organiza esses tokens em uma AST e a semântica verifica nomes, escopos e compatibilidade básica de tipos. O DFD representa o fluxo entre processos; a AST representa a estrutura sintática do código analisado.
-
-## Testes
-
-```bash
-ctest --test-dir build/suite-a2 --output-on-failure
-```
 
 ## Documentação
 
